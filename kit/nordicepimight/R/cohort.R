@@ -19,14 +19,20 @@ relatives_window <- function(traits, relationships, windows) {
   grid[, .(trait, relationship, w)]
 }
 
-# Each relationship's pairs whose person is in the study population, by the relative's
-# birth decade: how many there are and how many of the relatives have no trait-file row,
-# so never count (#1).
-relatives_coverage <- function(pairs, population, pedigree) {
-  p <- pairs[person_id %chin% population]
-  p[, born := data.table::year(pedigree$birth_date[chmatch(relative_id, pedigree$id)])]
-  p[, .(pairs = .N, relative_no_trait_row = sum(!(relative_id %chin% population))),
-    keyby = .(relationship, relative_birth_decade = born %/% 10L * 10L)]
+# Per trait, each relationship's pairs whose person has a row in the trait's file, by the
+# relative's birth decade: how many there are and how many of the relatives have no row in
+# that file, so never count for the trait (#1).
+relatives_coverage <- function(pairs, traits, trait_data, pedigree) {
+  pairs <- copy(pairs)
+  pairs[, born := data.table::year(pedigree$birth_date[chmatch(relative_id, pedigree$id)])]
+  rbindlist(lapply(seq_len(nrow(traits)), function(i) {
+    ids <- trait_data[[traits$file_path[i]]]$id
+    p <- pairs[person_id %chin% ids]
+    p[, .(trait = traits$trait[i], pairs = .N,
+          relative_no_trait_row = sum(!(relative_id %chin% ids))),
+      keyby = .(relationship, relative_birth_decade = born %/% 10L * 10L)]
+  }))[, c("trait", "relationship", "relative_birth_decade", "pairs", "relative_no_trait_row"),
+      with = FALSE]
 }
 
 build_cohort <- function(inputs) {
@@ -72,7 +78,7 @@ build_cohort <- function(inputs) {
   setorderv(cohort, c("trait", "relatives_kind", "person_id"))
   rules_log <- rbindlist(lapply(built, `[[`, "log"))
   list(cohort = cohort[], rules_log = rules_log,
-       coverage = relatives_coverage(pairs, inputs$population, pedigree))
+       coverage = relatives_coverage(pairs, traits, inputs$trait_data, pedigree))
 }
 
 # One row per trait, relationship and stratum: probands, their outcomes, and their
@@ -115,7 +121,8 @@ run_cohort <- function(study_path, out, dir) {
               sum(built$rules_log$people)))
   lost <- built$coverage[, .(pairs = sum(pairs), lost = sum(relative_no_trait_row)),
                          by = relationship]
-  cat(sprintf("cohort: relatives with no trait row, by relationship: %s (by birth decade in %s)\n",
+  cat(sprintf(paste("cohort: relatives with no row in the trait's file, by relationship over",
+                    "all traits: %s (by trait and birth decade in %s)\n"),
               paste(sprintf("%s %d of %d", lost$relationship, lost$lost, lost$pairs),
                     collapse = ", "),
               file.path(dir, "relatives_coverage.tsv")))

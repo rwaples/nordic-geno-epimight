@@ -151,6 +151,16 @@ test_that("only relatives with a trait-file row count", {
   expect_equal(nrow(cohort), 12L)
 })
 
+test_that("relatives coverage counts a relative missing from the trait's own file", {
+  inputs <- check_fixture(function(s) {
+    s$trait_files$t2.tsv <- s$trait_files$t2.tsv[id != "c3"]
+    s
+  })$inputs
+  coverage <- build_cohort(inputs)$coverage[relationship == "FS"]
+  # c3 is in t1's file only: lost as c1's and c2's sibling for t2, not for t1.
+  expect_equal(coverage[, .(lost = sum(relative_no_trait_row)), keyby = trait]$lost, c(0L, 2L))
+})
+
 test_that("people with no trait-file row still link relatives (#1)", {
   inputs <- check_fixture(function(s) {
     rels <- c("1C", "Av", "1G")
@@ -173,7 +183,7 @@ test_that("people with no trait-file row still link relatives (#1)", {
   expect_equal(of("Av")$relatives_n, rep(0L, 6))
   expect_equal(of("1G")$relatives_n, rep(0L, 6))
   # relatives_coverage says so: each relationship's pairs and the relatives without a row.
-  coverage <- build_cohort(inputs)$coverage
+  coverage <- build_cohort(inputs)$coverage[trait == "t1"]
   expect_equal(coverage$relationship, c("1C", "1G", "Av"))
   expect_equal(coverage$relative_birth_decade, c(1950L, 1900L, 1920L))
   expect_equal(coverage$pairs, c(18L, 12L, 6L))

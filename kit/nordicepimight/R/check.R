@@ -36,8 +36,13 @@ check_inputs <- function(study_path, dir, validate = validate_pedigree) {
   pins <- flag(rep(TRUE, length(mismatches)), "pins_mismatch",
                "the installed package differs from its pin", examples = mismatches)
 
+  population <- if (!is.null(trait_files) && !is.null(traits$table) &&
+                      !is.null(analyses$table) &&
+                      !has_stop(collect(traits$findings, analyses$findings))) {
+    population_findings(analyses$table, traits$table, trait_files$data)
+  }
   findings <- collect(s$findings, traits$findings, analyses$findings, windows$findings,
-                      pedsum$findings, ped$findings, trait_files$findings, pins)
+                      pedsum$findings, ped$findings, trait_files$findings, population, pins)
   inputs <- if (!has_stop(findings)) {
     list(study = study, traits = traits$table, analyses = analyses$table,
          relative_windows = windows$table, pedigree = ped$pedigree,
@@ -115,6 +120,71 @@ pedigree_coverage <- function(pedigree, population) {
            keyby = .(birth_decade = data.table::year(birth_date) %/% 10L * 10L)]
 }
 
+# The ids in each trait's file, by trait; NULL for a trait whose file was not read.
+trait_ids <- function(traits, trait_data) {
+  ids <- lapply(traits$file_path, function(f) if (is.na(f)) NULL else trait_data[[f]]$id)
+  stats::setNames(ids, traits$trait)
+}
+
+# WARNs for what trait files with different people do to the plan: an rg pair whose relatives
+# trait's file has people the index trait's file lacks (EPIMIGHT's cross CIF takes them in
+# with no status, rwaples/epimight#13), and a trait2 rule that can't see the trait2 onsets of
+# probands missing from trait2's file (trait2_flags keeps them).
+population_findings <- function(analyses, traits, trait_data) {
+  pairs <- rg_population(analyses, traits, trait_data)
+  leak <- pairs[relatives_trait_only > 0]
+  rg <- flag(rep(TRUE, nrow(leak)), "rg_population_differs",
+             paste("rg is biased until EPIMIGHT is fixed (rwaples/epimight#13): its cross CIF",
+                   "counts people in the relatives trait's file but not the index trait's,",
+                   "with no status"),
+             examples = sprintf("%s with %s: %d people", leak$trait, leak$relatives_trait,
+                                leak$relatives_trait_only),
+             severity = "WARN")
+  ids <- trait_ids(traits, trait_data)
+  ruled <- traits[exclude_trait2 != "none" & trait2 %chin% names(ids)]
+  missing <- vapply(seq_len(nrow(ruled)), function(k) {
+    sum(!(ids[[ruled$trait[k]]] %chin% ids[[ruled$trait2[k]]]))
+  }, integer(1))
+  ruled <- ruled[missing > 0]
+  missing <- missing[missing > 0]
+  trait2 <- flag(rep(TRUE, nrow(ruled)), "trait2_rows_missing",
+                 paste("the trait2 rule can't see trait2 onsets of people missing from trait2's",
+                       "file, and keeps them"),
+                 examples = sprintf("%s: %d of %d not in %s's file", ruled$trait, missing,
+                                    lengths(ids[ruled$trait]), ruled$trait2),
+                 severity = "WARN")
+  collect(rg, trait2)
+}
+
+# One row per trait file: the traits it serves, its people and their status, and how many
+# of the study population it lacks.
+trait_population <- function(inputs) {
+  files <- names(inputs$trait_data)
+  rbindlist(lapply(files, function(f) {
+    d <- inputs$trait_data[[f]]
+    data.table(file = basename(f),
+               traits = paste(inputs$traits[file_path == f, trait], collapse = ","),
+               people = nrow(d), cases = sum(d$status == 1L), competing = sum(d$status == 2L),
+               censored = sum(d$status == 0L),
+               missing = length(inputs$population) - nrow(d))
+  }))
+}
+
+# One row per rg pair of the plan whose two files were read: the people in each trait's
+# file and in both. Those only in the relatives trait's file enter EPIMIGHT's cross CIF with
+# no status (rwaples/epimight#13).
+rg_population <- function(analyses, traits, trait_data) {
+  ids <- trait_ids(traits, trait_data)
+  pairs <- unique(analyses[analysis == "rg", .(trait, relatives_trait)])
+  pairs <- pairs[!vapply(ids[trait], is.null, NA) & !vapply(ids[relatives_trait], is.null, NA)]
+  a <- ids[pairs$trait]
+  b <- ids[pairs$relatives_trait]
+  both <- mapply(function(x, y) sum(y %chin% x), a, b, USE.NAMES = FALSE)
+  pairs[, `:=`(trait_people = lengths(a), relatives_trait_people = lengths(b),
+               both = as.integer(both))]
+  pairs[, relatives_trait_only := relatives_trait_people - both][]
+}
+
 run_check <- function(study_path, out, dir, validate = validate_pedigree) {
   result <- check_inputs(study_path, dir, validate)
   findings <- result$findings
@@ -151,5 +221,19 @@ run_check <- function(study_path, out, dir, validate = validate_pedigree) {
   cat(sprintf("check: %d of %d pedigree people have no trait row, by birth decade in %s\n",
               sum(coverage$no_trait_row), sum(coverage$people),
               file.path(dir, "pedigree_coverage.tsv")))
+  per_file <- trait_population(result$inputs)
+  fwrite(per_file, file.path(dir, "trait_population.tsv"), sep = "\t")
+  cat(sprintf("check: people per trait file (cases), in %s: %s\n",
+              file.path(dir, "trait_population.tsv"),
+              paste(sprintf("%s %d (%d)", per_file$traits, per_file$people, per_file$cases),
+                    collapse = ", ")))
+  per_pair <- with(result$inputs, rg_population(analyses, traits, trait_data))
+  fwrite(per_pair, file.path(dir, "rg_population.tsv"), sep = "\t")
+  if (nrow(per_pair) > 0) {
+    cat(sprintf(paste("check: %d of %d rg pairs have people only in the relatives trait's",
+                      "file, up to %d, in %s\n"),
+                sum(per_pair$relatives_trait_only > 0), nrow(per_pair),
+                max(per_pair$relatives_trait_only), file.path(dir, "rg_population.tsv")))
+  }
   TRUE
 }

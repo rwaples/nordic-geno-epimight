@@ -53,11 +53,11 @@ _Avoid_: pedigree_summary.py (its old name)
 A row pedsum adds to the pedigree for a parent who has no row of their own, with unknown parents and no birth date.
 
 **Proband**:
-A person whose own outcome is analysed, with their relatives' outcomes as family history. Every person in the study population is a proband for each trait, unless the trait's rules drop them. In the output tables the proband's trait is the `index_trait` (or `trait`).
+A person whose own outcome is analysed, with their relatives' outcomes as family history. Everyone with a row in a trait's file is a proband for that trait, unless the trait's rules drop them. In the output tables the proband's trait is the `index_trait` (or `trait`).
 _Avoid_: index person, case (a case is a proband with status 1)
 
 **Study population**:
-The people followed for every trait; each has exactly one row in every trait file.
+Everyone with a row in at least one trait file. Trait files may cover different people.
 _Avoid_: sample
 
 **Status**:
@@ -111,7 +111,7 @@ _Avoid_: error, issue
 ## Relationships
 
 - A **Trait file** gives each person one **Status** and one **Status date**; the kit derives the **Age** from it and the **Pedigree file**'s birth date
-- Every **Trait file** covers the same **Study population**
+- A **Trait file** may cover only part of the **Study population**
 - A **Trait** uses exactly one **Trait file**; a **Trait file** may serve several **Traits**
 - An **Analysis** names one or two **Traits** and one **Relationship**
 - Every **Site** runs the same **Plan** on its own **Pedigree file** and **Trait files**, and sends only its **Export folder**

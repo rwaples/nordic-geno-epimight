@@ -223,10 +223,6 @@ BROKEN <- list(
     t[which(status == "0")[1], code := "X01"]
     fwrite(t, file.path(d, "data", "trait1.tsv"), sep = "\t", na = "NA")
   },
-  trait_population_differs = function(d) {
-    t <- fread(file.path(d, "data", "trait2.tsv"), colClasses = "character")
-    fwrite(t[-1], file.path(d, "data", "trait2.tsv"), sep = "\t", na = "NA")
-  },
   relationship_unknown = function(d) {
     a <- fread(file.path(d, "plan", "analyses.tsv"), colClasses = "character")
     a[1, relationship := "sibling"]

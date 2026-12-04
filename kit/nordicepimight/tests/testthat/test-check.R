@@ -460,6 +460,59 @@ test_that("the check step prints a missing plan as a stop instead of failing", {
   expect_match(printed, "plan file not found", all = FALSE)
 })
 
+test_that("trait files with different people warn and report their counts", {
+  path <- write_fixture(function(s) {
+    s$trait_files$t1.tsv <- s$trait_files$t1.tsv[id != "c6"]
+    s
+  })
+  out <- tempfile("out")
+  dir <- begin_step(out, "check")
+  printed <- capture.output(ok <- run_check(path, out, dir, skip_pedsum))
+  expect_true(ok)
+  findings <- fread(file.path(dir, "findings.tsv"))
+  expect_equal(findings[code == "trait_population_differs", severity], "WARN")
+  expect_equal(findings[code == "rg_population_differs", .(severity, examples)],
+               data.table(severity = "WARN", examples = "t1 with t2: 1 people"))
+  per_file <- fread(file.path(dir, "trait_population.tsv"))
+  expect_equal(per_file[, .(file, traits, people, cases, competing, censored, missing)],
+               data.table(file = c("t1.tsv", "t2.tsv"), traits = c("t1", "t2"),
+                          people = c(5L, 6L), cases = c(2L, 2L), competing = c(1L, 0L),
+                          censored = c(2L, 4L), missing = c(1L, 0L)))
+  per_pair <- fread(file.path(dir, "rg_population.tsv"))
+  expect_equal(per_pair,
+               data.table(trait = "t1", relatives_trait = "t2", trait_people = 5L,
+                          relatives_trait_people = 6L, both = 5L, relatives_trait_only = 1L))
+  expect_match(printed, "t1 5 \\(2\\), t2 6 \\(2\\)", all = FALSE)
+  expect_match(printed, "1 of 1 rg pairs have people only in the relatives trait's file, up to 1",
+               all = FALSE)
+})
+
+test_that("a trait2 rule warns about probands missing from trait2's file", {
+  result <- check_fixture(function(s) {
+    s$trait_files$t2.tsv <- s$trait_files$t2.tsv[id != "c6"]
+    with_trait2(s, trait2 = "t2", exclude_trait2 = "before")
+  })
+  expect_equal(result$findings[code == "trait2_rows_missing", .(severity, examples)],
+               data.table(severity = "WARN", examples = "t1: 1 of 6 not in t2's file"))
+  expect_false("rg_population_differs" %in% codes(result))
+  same <- check_fixture(function(s) with_trait2(s, trait2 = "t2", exclude_trait2 = "before"))
+  expect_false(any(c("trait2_rows_missing", "trait_population_differs") %in% codes(same)))
+})
+
+test_that("a plan with no rg writes rg_population.tsv with its header", {
+  path <- write_fixture(function(s) {
+    s$analyses <- s$analyses[analysis == "h2"]
+    s
+  })
+  out <- tempfile("out")
+  dir <- begin_step(out, "check")
+  capture.output(ok <- run_check(path, out, dir, skip_pedsum))
+  expect_true(ok)
+  expect_equal(readLines(file.path(dir, "rg_population.tsv")),
+               paste("trait", "relatives_trait", "trait_people", "relatives_trait_people",
+                     "both", "relatives_trait_only", sep = "\t"))
+})
+
 test_that("in the image, a missing file stop says what the image can see", {
   missing <- finding("file_missing", "plan file not found")
   other <- finding("trait_duplicate_id", "id listed twice")

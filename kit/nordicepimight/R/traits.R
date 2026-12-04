@@ -1,9 +1,9 @@
-# Trait files: one row per person in the study population, with id, trait, status
+# Trait files: one row per person followed for the trait, with id, trait, status
 # (0 censored, 1 the trait, 2 a competing event), status_date (YYYY-MM-DD, the date that
 # set status) and an optional code (the case's ICD code, NA unless status is 1). Age is
-# not in the file: it is (status_date - birth_date) / 365.25 from the pedigree. Every
-# trait file covers the same people (D9). A file may serve several traits, so each is
-# read and checked once.
+# not in the file: it is (status_date - birth_date) / 365.25 from the pedigree. Trait
+# files may cover different people; the study population is everyone in any of them. A
+# file may serve several traits, so each is read and checked once.
 
 TRAIT_FILE_COLUMNS <- c("id", "trait", "status", "status_date")
 
@@ -52,8 +52,8 @@ read_trait_file <- function(path, pedigree, study_end) {
   list(data = data, findings = collect(f))
 }
 
-# Checks every trait file and the study population they share. `files` are the distinct
-# trait file paths. Returns list(data (named by path), population (ids), findings).
+# Checks every trait file and the study population, everyone in any of them. `files` are the
+# distinct trait file paths. Returns list(data (named by path), population (ids), findings).
 read_trait_files <- function(files, pedigree, study_end, stratify, pedigree_path) {
   read <- lapply(stats::setNames(nm = files), read_trait_file, pedigree = pedigree,
                  study_end = study_end)
@@ -69,13 +69,14 @@ read_trait_files <- function(files, pedigree, study_end, stratify, pedigree_path
   differs <- short > 0
   if (any(differs)) {
     first_missing <- vapply(ids[differs], function(i) setdiff(everyone, i)[1], "")
+    # What this means for rg and trait2 rules is warned by population_findings().
     differ <- finding("trait_population_differs",
-                      paste("every trait file must hold the same people; give someone excluded",
-                            "from a trait a censored row (status 0)"),
+                      paste("trait files hold different people; a check that passes writes",
+                            "the counts to trait_population.tsv"),
                       examples = sprintf("%s lacks %d of %d ids, e.g. %s",
                                          basename(names(ids))[differs], short[differs],
                                          length(everyone), first_missing),
-                      count = sum(differs))
+                      count = sum(differs), severity = "WARN")
     findings <- collect(findings, differ)
   }
   population <- everyone

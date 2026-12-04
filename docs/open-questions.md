@@ -17,9 +17,11 @@ build the trait files. Questions 10 to 12 come from new rules in version 8.
    `make_epimight_tte`'s `vertical = "older"` use birth order instead. Which should the
    kit use?
 
-3. **One study population.** Every trait file must list the same people, and someone
-   excluded from a trait keeps a censored row. Do your registers need different people
-   per trait?
+3. **One study population.** Answered: real registers will list different people per
+   trait, so trait files may differ. `check` warns and writes the counts to
+   `trait_population.tsv` and `rg_population.tsv`. rg between two traits whose files
+   differ is biased until EPIMIGHT is fixed
+   ([rwaples/epimight#13](https://github.com/rwaples/epimight/issues/13)).
 
 4. **Rename haemorrhagic stroke from `HS`.** Answered: every trait now has a 3-letter
    code, and haemorrhagic stroke is `HAS`, so no trait shares a code with a relationship.

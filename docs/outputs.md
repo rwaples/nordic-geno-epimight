@@ -12,8 +12,8 @@ before it is done, and rerunning a step deletes the output of every later step.
 
 | Step | Folder | What to look at |
 |---|---|---|
-| `check` | `out/1_check/` | `findings.tsv`: every problem with your inputs (below). `pedigree_coverage.tsv`: pedigree people with no trait row, per birth decade (written only when the check passes). `pedsum/`: pedsum's logs. `run.yaml`: what the check read |
-| `cohort` | `out/2_cohort/` | `cohort.tsv`: the **cohort table**, EPIMIGHT's input. `rules.tsv`: how many people each trait rule dropped or censored. `relatives_coverage.tsv`: per relationship and the relative's birth decade, the pairs whose relative has no trait row and so never counts |
+| `check` | `out/1_check/` | `findings.tsv`: every problem with your inputs (below). `pedigree_coverage.tsv`: pedigree people with no trait row, per birth decade. `trait_population.tsv`: per trait file, its people, cases, competing events, censored and how many of the study population it lacks. `rg_population.tsv`: per rg pair, the people in each trait's file, in both, and only in the relatives trait's file. These three are written only when the check passes. `pedsum/`: pedsum's logs. `run.yaml`: what the check read |
+| `cohort` | `out/2_cohort/` | `cohort.tsv`: the **cohort table**, EPIMIGHT's input. `rules.tsv`: how many people each trait rule dropped or censored. `relatives_coverage.tsv`: per trait, relationship and the relative's birth decade, the pairs whose relative has no row in the trait's file and so never counts for it |
 | `epimight` | `out/3_epimight/` | `jobs.tsv`: each EPIMIGHT call's outcome, warnings and seconds |
 | `tables` | `out/` | `h2.tsv`, `rg.tsv`, `cif.tsv`, `cohort_summary.tsv`, `run.yaml` (below); `4_tables/tables.rds` has the unrounded values |
 | `report` | `out/report.html` | One page with every result and plot |
@@ -112,17 +112,26 @@ before stopping, so one run shows them all. Each row has:
 
 The check step stops on any input it can't use: unknown keys in the site file, unknown
 columns in the plan's tables, missing files, bad dates or statuses, a code on someone who
-isn't a case, duplicate ids, ids missing from the pedigree, trait files with different
-people, a missing stratum value, anything pedsum finds in the pedigree, or installed
+isn't a case, duplicate ids, ids missing from the pedigree, a missing stratum value, anything pedsum finds in the pedigree, or installed
 software that differs from the kit's pinned versions. The formats it checks are in
 [step-0.md](step-0.md).
 
-Two warnings don't stop the run:
+These warnings don't stop the run:
 
 - `few_cases`: a trait has fewer than 10 cases in some stratum. Its estimates there will be
   imprecise or missing.
 - `trait2_unused`: a trait sets `trait2` but its `exclude_trait2` is `none`, so the
   second trait does nothing.
+- `trait_population_differs`: the trait files don't all list the same people.
+  `trait_population.tsv` has the counts per file.
+- `rg_population_differs`: an rg pair's relatives trait's file lists people the index
+  trait's file doesn't. Until EPIMIGHT is fixed
+  ([rwaples/epimight#13](https://github.com/rwaples/epimight/issues/13)), its cross CIF
+  counts them with no status, so that rg is biased, and the cross curve's `probands` and
+  `cases` in `cif.tsv`, which count only the index trait's people, differ from the curve
+  EPIMIGHT drew.
+- `trait2_rows_missing`: a trait's `exclude_trait2` rule can't see the second trait's
+  onsets of people missing from the second trait's file, so it keeps them.
 
 `run.yaml` counts the warnings, without examples.
 

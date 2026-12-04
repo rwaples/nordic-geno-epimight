@@ -135,7 +135,7 @@ column of `plan/traits.tsv` says (section 2.3). **[kit]**
 
 ### 2.1 Format
 
-One row per person in the study population (2.2).
+One row per person followed for the trait (2.2).
 
 | Column | Type | Content |
 |---|---|---|
@@ -155,15 +155,20 @@ Don't put `age` in the trait files. The kit computes it from `birth_date` and
 - `status` isn't 0, 1 or 2
 - `status_date` isn't a date, is before the birth date, or is after `study_end`
 - `code`, if present, isn't `NA` for someone whose `status` is 0 or 2
-- the trait files don't all list the same people
 - someone in the trait files has no birth date in the pedigree
+
+`check` warns if the trait files don't all list the same people, if an rg pair's relatives
+trait's file lists people its index trait's file doesn't, and if a trait's `exclude_trait2`
+rule has people missing from the second trait's file (2.2). **[kit]**
 
 ### 2.2 Who gets a row
 
 - Everyone in the civil register with a valid birth date and sex. **[recommended]**
 - Born on or before `study_end`. **[kit]**
-- The same people in every trait file. Someone a rule excludes from a trait keeps a row
-  with `status 0`. **[kit]**
+- Where you can, the same people in every trait file: someone a rule excludes from a trait
+  keeps a row with `status 0`. Files may list different people; `check` then warns. Until
+  EPIMIGHT is fixed ([rwaples/epimight#13](https://github.com/rwaples/epimight/issues/13)),
+  rg between two traits whose files list different people is biased; h² isn't. **[kit]**
 - No birth-year filter. Relatives of every age need rows. **[kit, unchecked]**
 - Keep people born abroad, and count them. **[recommended]**
 - Parents found only through parent links may stay in the pedigree without trait rows.
@@ -322,11 +327,11 @@ folder you run from; with the image, use full paths. **[kit]**
 ### 4.1 What the kit checks
 
 The site file and the plan (section 3), formats (1.1, 2.1), the pedigree through pedsum
-(1.4), that every trait file has the same people, and that the installed software
+(1.4), whether the trait files list the same people, and that the installed software
 matches the kit's pins. Problems go to `out/1_check/findings.tsv`, one row each with a
 severity: `STOP` ends the run, `WARN` doesn't. A `few_cases` warning means a trait has
 fewer than 10 cases in some birth-year stratum. When the check passes it also writes
-`out/1_check/pedigree_coverage.tsv` (4.2).
+`out/1_check/pedigree_coverage.tsv`, `trait_population.tsv` and `rg_population.tsv` (4.2).
 
 ### 4.2 What you check
 
@@ -336,6 +341,7 @@ For each trait. Keep the numbers. **[recommended]**
 |---|---|
 | Study population per birth decade | Matches the civil register |
 | Pedigree people without trait rows per birth decade (`pedigree_coverage.tsv`) | Only people you meant to leave out |
+| People and cases per trait file (`trait_population.tsv`), and the people in both files of each rg pair (`rg_population.tsv`) | Differences between files that you can explain |
 | Share with known mother and father per birth decade | A jump where parent links start |
 | Cases per trait and birth decade | In line with published prevalence |
 | Onset ages | No MDD, BPD or SCZ before 10, no ASD before 4 |
