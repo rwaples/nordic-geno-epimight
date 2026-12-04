@@ -178,25 +178,25 @@ Codes are in `Definitions/Phenotype_list.tsv` until the reviewed list replaces i
 |---|---|---|
 | `MDD.tsv` | Major depressive disorder | 10 |
 | `ASD.tsv` | Autism spectrum disorder | 4 |
-| `BD.tsv` | Bipolar disorder | 10 |
+| `BPD.tsv` | Bipolar disorder | 10 |
 | `SCZ.tsv` | Schizophrenia | 10 |
 | `SSD.tsv` | Schizophrenia spectrum disorder | |
 | `CVD.tsv` | Cardiovascular disorders combined | |
-| `CMD.tsv` | Cardiometabolic disorders combined | |
-| `AS.tsv` | Any stroke | |
-| `T2.tsv` | Type 2 diabetes | |
-| `MI.tsv` | Myocardial infarction | |
+| `MCE.tsv` | Cardiometabolic disorders combined | |
+| `AST.tsv` | Any stroke | |
+| `T2D.tsv` | Type 2 diabetes | |
+| `MYI.tsv` | Myocardial infarction | |
 | `IHD.tsv` | Ischaemic heart disease | |
-| `HF.tsv` | Heart failure | |
-| `AF.tsv` | Atrial fibrillation/flutter | |
+| `HEF.tsv` | Heart failure | |
+| `AFF.tsv` | Atrial fibrillation/flutter | |
 | `PAD.tsv` | Peripheral artery disease/atherosclerosis | |
 | `OBE.tsv` | Obesity | |
 | `DYS.tsv` | Dyslipidaemia | |
 | `HYP.tsv` | Essential hypertension | |
-| `HS.tsv` | Haemorrhagic stroke | |
-| `IS.tsv` | Ischaemic stroke | |
+| `HAS.tsv` | Haemorrhagic stroke | |
+| `ISS.tsv` | Ischaemic stroke | |
 
-Deliver MDD, BD and SCZ as they are, without removing anyone for having another of the
+Deliver MDD, BPD and SCZ as they are, without removing anyone for having another of the
 three. The plan is meant to apply the hierarchy with second-trait rules; the current
 preliminary plan has none yet (open question 10). **[SAP 5.3]**
 
@@ -227,7 +227,7 @@ Build W1 first. It's the only window the kit can run today.
 
 ### 2.6 Age limits
 
-- MDD, BD, SCZ: ignore diagnoses before age 10. **[SAP 5.2]**
+- MDD, BPD, SCZ: ignore diagnoses before age 10. **[SAP 5.2]**
 - ASD: ignore diagnoses before age 4. **[SAP 5.2]**
 - Someone whose only diagnoses fall before the limit counts as never diagnosed.
   **[SAP 5.2]**
@@ -338,7 +338,7 @@ For each trait. Keep the numbers. **[recommended]**
 | Pedigree people without trait rows per birth decade (`pedigree_coverage.tsv`) | Only people you meant to leave out |
 | Share with known mother and father per birth decade | A jump where parent links start |
 | Cases per trait and birth decade | In line with published prevalence |
-| Onset ages | No MDD, BD or SCZ before 10, no ASD before 4 |
+| Onset ages | No MDD, BPD or SCZ before 10, no ASD before 4 |
 | Cases by year of diagnosis | Jumps only at outpatient starts (DK 1995, SE 2001) and ICD changes (DK 1994, SE 1987 and 1997) |
 | Status mix per birth decade | More deaths in older cohorts |
 | CVD cases from cause of death only | Report the count |
@@ -366,5 +366,5 @@ Follow the current rule and note what you did.
 | Main diagnoses only, or secondary too | Count both | Open question 9 |
 | Underlying cause of death only, or contributing too | Note which you used | Not raised yet |
 | W3: people who died or emigrated before 2008, relatives outside the window | Wait | Open questions 6 and 7 |
-| The MDD, BD, SCZ hierarchy, and whether it applies to relatives | Deliver the three as they are (2.3) | Open question 10 |
+| The MDD, BPD, SCZ hierarchy, and whether it applies to relatives | Deliver the three as they are (2.3) | Open question 10 |
 | Reviewed ICD codes per country | Use `Definitions/Phenotype_list.tsv` | SAP 5 |

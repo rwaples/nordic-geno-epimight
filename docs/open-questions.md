@@ -21,11 +21,8 @@ build the trait files. Questions 10 to 12 come from new rules in version 8.
    excluded from a trait keeps a censored row. Do your registers need different people
    per trait?
 
-4. **Rename haemorrhagic stroke from `HS` to `HST`.** In
-   `Definitions/Phenotype_list.tsv`, haemorrhagic stroke is abbreviated `HS`, the same
-   code the kit uses for half siblings. The kit keeps the two apart, but tables and plots
-   that show both are easy to misread. Could the abbreviation become `HST`? The shared
-   plan (`plan/traits.tsv`, `plan/analyses_initial.tsv`, `plan/analyses_complete.tsv`) will follow.
+4. **Rename haemorrhagic stroke from `HS`.** Answered: every trait now has a 3-letter
+   code, and haemorrhagic stroke is `HAS`, so no trait shares a code with a relationship.
 
 5. **Which twin pairs leave full siblings.** Version 8 settles the main question (4.1):
    sex-discordant twin pairs stay full siblings and sex-concordant pairs are left out.
@@ -71,10 +68,10 @@ build the trait files. Questions 10 to 12 come from new rules in version 8.
 
 ## New in version 8
 
-10. **The hierarchy and relatives.** Table 4 takes people with BD out of the MDD cohort,
-    and people with SCZ out of the BD cohort. Does that apply to relatives too? With the
+10. **The hierarchy and relatives.** Table 4 takes people with BPD out of the MDD cohort,
+    and people with SCZ out of the BPD cohort. Does that apply to relatives too? With the
     trait's `filter_relatives` set, the kit drops those people as relatives as well;
-    without it, a relative with BD and MDD still counts as an MDD-affected relative
+    without it, a relative with BPD and MDD still counts as an MDD-affected relative
     (`kit/nordicepimight/R/rules.R:73`).
 
 11. **W1 h² in mental x CVD rg.** Table 7 says the parent-offspring rg uses h² estimates

@@ -79,10 +79,10 @@ We estimate heritability (h2) and genetic correlation (rg) of mental and cardiom
 
 Phenotypes follow the shared mapping ICD_codes_Mental_CVD v.14.6.2026.xlsx. The diagnostic codes used per country and disorder are being reviewed (Øyvind) and will be presented at the next meeting.
 
-| Domain          | Main traits                                                                     | Supplementary traits                                                                                                                                                              |
-|-----------------|---------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Mental          | MDD; autism spectrum disorder (ASD); bipolar disorder (BD); schizophrenia (SCZ) | Schizophrenia spectrum                                                                                                                                                            |
-| Cardiometabolic | CVD combined; CMD combined; any stroke; type 2 diabetes; myocardial infarction  | Ischaemic heart disease; heart failure; atrial fibrillation/flutter; peripheral artery disease; obesity; dyslipidaemia; essential hypertension; haemorrhagic and ischaemic stroke |
+| Domain          | Main traits                                                                                                                  | Supplementary traits                                                                                                                                                                                                                        |
+|-----------------|------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Mental          | MDD; autism spectrum disorder (ASD); bipolar disorder (BPD); schizophrenia (SCZ)                                             | Schizophrenia spectrum (SSD)                                                                                                                                                                                                                |
+| Cardiometabolic | CVD combined; cardiometabolic disorders combined (MCE); any stroke (AST); type 2 diabetes (T2D); myocardial infarction (MYI) | Ischaemic heart disease (IHD); heart failure (HEF); atrial fibrillation/flutter (AFF); peripheral artery disease (PAD); obesity (OBE); dyslipidaemia (DYS); essential hypertension (HYP); haemorrhagic stroke (HAS); ischaemic stroke (ISS) |
 
 *Table 3. Phenotypes.*
 
@@ -95,7 +95,7 @@ Phenotypes follow the shared mapping ICD_codes_Mental_CVD v.14.6.2026.xlsx. The 
 
 ### 5.2 Time to diagnosis
 
-- **MDD, BD and SCZ.** Diagnoses before age 10 are ignored. The first diagnosis from age 10 onwards defines case status and time to event.
+- **MDD, BPD and SCZ.** Diagnoses before age 10 are ignored. The first diagnosis from age 10 onwards defines case status and time to event.
 - **ASD.** Diagnoses before age 4 are ignored. The first diagnosis from age 4 onwards defines case status and time to event.
 - Someone whose only diagnosis was before that age limit is coded as censored (0) with time to event at emigration or end of follow-up. If they died, they are coded as 2 with time to event at death.
 
@@ -103,8 +103,8 @@ Phenotypes follow the shared mapping ICD_codes_Mental_CVD v.14.6.2026.xlsx. The 
 
 | Combination | Rule                                                                                                                                                                                                                               |
 |-------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| MDD and BD  | The MDD diagnosis is ignored. The person is only in the BD cohort (excluded from MDD).                                                                                                                                             |
-| BD and SCZ  | The BD diagnosis is ignored. The person is only in the SCZ cohort (excluded from BD).                                                                                                                                              |
+| MDD and BPD | The MDD diagnosis is ignored. The person is only in the BPD cohort (excluded from MDD).                                                                                                                                            |
+| BPD and SCZ | The BPD diagnosis is ignored. The person is only in the SCZ cohort (excluded from BPD).                                                                                                                                            |
 | MDD and SCZ | No recoding or exclusion. People with schizophrenia can have clinical depression, schizophrenia is far less common than depression, and it has the stronger clinical impact of the two. Both incidences are treated independently. |
 
 *Table 4. Hierarchy between mental disorders. Implemented with the trait2 options of make_epimight_tte (exclude_trait2 = "any", trait2_action = "exclude").*

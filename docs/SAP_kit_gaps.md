@@ -105,7 +105,7 @@ The kit supports each of these; only `plan/` has to change.
    uses parent-offspring, and a combined CVD group is not paired with its own
    components. The plan runs FS, HS and PO for every pair, and the initial plan has no
    CVD x CVD pairs.
-3. **Mental-disorder hierarchy (5.3, Table 4).** MDD excludes anyone with BD, and BD
+3. **Mental-disorder hierarchy (5.3, Table 4).** MDD excludes anyone with BPD, and BPD
    excludes anyone with SCZ, with `exclude_trait2: any` and `trait2_action: exclude`.
    MDD and SCZ are independent. `plan/traits.tsv` has no trait2 rules yet. Whether the
    rule also applies to relatives is open question 10.
@@ -126,7 +126,7 @@ The kit can't check these. `docs/step-0.md` lists them.
 - **Cause of death.** Causes of death count as diagnoses. For CVD, the patient registers
   and the cause of death register are combined: the first record in either sets onset,
   and a CVD death is status 1, not a competing event (5.1).
-- **Age limits.** Ignore MDD, BD and SCZ diagnoses before age 10 and ASD diagnoses before
+- **Age limits.** Ignore MDD, BPD and SCZ diagnoses before age 10 and ASD diagnoses before
   age 4; the first diagnosis from that age on sets status and age. Someone whose only
   diagnosis was before the limit is censored (0) at emigration or end of follow-up, or
   2 at death (5.2). This needs the diagnosis history.

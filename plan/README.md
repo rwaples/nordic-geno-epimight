@@ -19,7 +19,7 @@ complete one 57 h² and 1,026 rg analyses.
 
 - `traits.tsv` has the 19 phenotypes of `Definitions/Phenotype_list.tsv`, named by their
   abbreviation, with no follow-up or second-trait rules yet: 5 psychiatric (MDD, ASD,
-  BD, SCZ, SSD) and 14 cardiometabolic. Each site provides one trait file per phenotype,
+  BPD, SCZ, SSD) and 14 cardiometabolic. Each site provides one trait file per phenotype,
   named `<abbreviation>.tsv` (for example `MDD.tsv`), in its data folder, built from the
   ICD-8, ICD-9 and ICD-10 codes in that list.
 - Both plan files stratify by 5-year birth cohort and suppress counts from 1 to 5
@@ -109,10 +109,6 @@ direction, so list both rows if you want both.
 | `Av` | aunts and uncles | 0.25 |
 | `1G` | grandparents | 0.25 |
 | `1C` | first cousins | 0.125 |
-
-`HS` is also the abbreviation of the trait haemorrhagic stroke, so an analysis id such as
-`h2_HS_HS` is h² of haemorrhagic stroke from half siblings (open question 4 asks to
-rename the trait).
 
 ### Which relatives count
 
