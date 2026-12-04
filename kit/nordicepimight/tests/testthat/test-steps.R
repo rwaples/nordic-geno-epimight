@@ -41,6 +41,7 @@ test_that("starting a step deletes its own and every later step's output", {
 })
 
 test_that("later steps stop when an input changed after check", {
+  local_threads()
   path <- write_fixture(function(s) {
     s$traits[2, file := "./t1.tsv"]
     s
@@ -59,6 +60,7 @@ test_that("later steps stop when an input changed after check", {
 })
 
 test_that("later steps stop when the kit is not the one check ran with", {
+  local_threads()
   path <- write_fixture()
   out <- tempfile("out")
   capture.output(run_step("check", run_check, c(path, out)))
@@ -73,6 +75,7 @@ test_that("later steps stop when the kit is not the one check ran with", {
 })
 
 test_that("a later step names inputs that are gone instead of calling them changed", {
+  local_threads()
   path <- write_fixture()
   out <- tempfile("out")
   capture.output(run_step("check", run_check, c(path, out)))
@@ -118,29 +121,23 @@ test_that("an image tells Apptainer from Docker and names the command the user t
 })
 
 test_that("every step runs with the site's threads in each pool", {
-  old <- list(dt = data.table::getDTthreads(), mc = getOption("mc.cores"))
-  on.exit({
-    data.table::setDTthreads(old$dt)
-    options(mc.cores = old$mc)
-  })
-  # pedigreegraph's pool is fixed once used in a process, so the site asks for its size.
-  n <- pedigreegraph::thread_budget()
+  # Each case in a fresh R: pedigreegraph's pool is fixed once used in a process.
   seen <- function(site_threads) {
-    data.table::setDTthreads(n + 1L)
-    options(mc.cores = n + 1L)
     path <- write_fixture(function(s) {
       s$site$threads <- site_threads
       s
     })
-    got <- NULL
-    run_step("check", function(...) {
-      got <<- c(dt = data.table::getDTthreads(), mc = getOption("mc.cores"),
-                pg = pedigreegraph::thread_budget())
-      TRUE
-    }, c(path, tempfile("out")))
-    got
+    out <- run_kit_rscript(c(
+      sprintf("run_step('check', function(...) {cat('threads', data.table::getDTthreads(),
+               getOption('mc.cores'), pedigreegraph::thread_budget(), '\\n'); TRUE}, c(%s, %s))",
+              deparse(path), deparse(tempfile("out")))
+    ))
+    line <- grep("^threads ", out, value = TRUE)
+    if (length(line) != 1) stop(paste(out, collapse = "\n"))
+    stats::setNames(as.integer(strsplit(line, " ")[[1]][2:4]), c("dt", "mc", "pg"))
   }
-  expect_equal(seen(n), c(dt = n, mc = n, pg = n))
-  # A value check will reject runs nothing in parallel until it is fixed.
-  if (n == 1L) expect_equal(seen("many"), c(dt = 1L, mc = 1L, pg = 1L))
+  # data.table caps its threads at the cores.
+  expect_equal(seen(3L), c(dt = min(3L, parallel::detectCores()), mc = 3L, pg = 3L))
+  # read_study gives an invalid value the default, 1; check reports it.
+  expect_equal(seen("many"), c(dt = 1L, mc = 1L, pg = 1L))
 })

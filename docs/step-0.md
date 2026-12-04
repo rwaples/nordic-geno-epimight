@@ -316,7 +316,7 @@ threads: 4
 | `data_folder` | The folder of the trait files (section 2) | required |
 | `pedigree_path` | `pedigree_validated.tsv` from section 1.4; it need not be in `data_folder` | required |
 | `study_end` | This window's end of follow-up (section 2.4). On or after every `status_date` | required |
-| `threads` | Cores to use, a whole number from 1 to 1024. Don't set it above the cores you were given | optional, default 1 |
+| `threads` | Cores to use, a whole number from 1 to 1024. Don't set it above the cores you were given. Peak memory grows with it ([run-with-pixi.md](run-with-pixi.md)) | optional, default 1 |
 | `multiple_birth_column` | The pedigree's multiple-birth column, if it has one (section 1.3) | optional |
 
 Any other key stops `check`. Relative paths are read from the site file's folder, not the

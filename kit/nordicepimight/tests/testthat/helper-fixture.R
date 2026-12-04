@@ -81,4 +81,27 @@ check_fixture <- function(edit = identity, pedsum = FALSE) {
                validate = if (pedsum) validate_pedigree else skip_pedsum)
 }
 
+# run_step sets data.table's threads and mc.cores for the process; this puts them back when
+# the calling test ends, so later test files see the session's settings.
+local_threads <- function(env = parent.frame()) {
+  withr::local_options(mc.cores = getOption("mc.cores"), .local_envir = env)
+  old <- data.table::getDTthreads()
+  withr::defer(data.table::setDTthreads(old), envir = env)
+}
+
+# Runs `code` in a fresh R with the kit's source loaded, as pedigreegraph's pool can be set
+# only once in a process. Returns its output lines.
+run_kit_rscript <- function(code) {
+  script <- tempfile(fileext = ".R")
+  writeLines(c(sprintf("pkgload::load_all(%s, quiet = TRUE)",
+                       deparse(normalizePath(test_path("..", "..")))), code), script)
+  withr::local_envvar(PEDIGREE_GRAPH_THREADS = NA)
+  system2(file.path(R.home("bin"), "Rscript"), script, stdout = TRUE, stderr = TRUE,
+          timeout = 120)
+}
+
+# The pool is fixed once used; fix it here, so PEDIGREE_GRAPH_THREADS in the shell can't make
+# run_step's configure_threads(1) conflict with what an earlier test file committed.
+pedigreegraph::configure_threads(1)
+
 codes <- function(result, sev = c("STOP", "WARN")) result$findings[severity %in% sev, code]

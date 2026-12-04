@@ -99,8 +99,10 @@ one per trait: about 1,630 for the initial plan's 537 analyses and 3,270 for the
 - Run `check` and `cohort` on their own first. They read every input and build the
   largest table, `cohort.tsv`.
 - The `epimight` step prints each call's seconds, and `3_epimight/jobs.tsv` lists them.
-- `threads` in the site file speeds up pedsum, the relative counts and the sandwich SEs.
-  Don't set it above the cores you were given.
+- `threads` in the site file speeds up pedsum, the relative counts and the sandwich SEs,
+  and sets how many processes EPIMIGHT forks for a CIF over strata. Each of those holds
+  its own share of the data, so peak memory grows with `threads`. Don't set it above the
+  cores you were given.
 - Put `/usr/bin/time -v` in front of a command to see its peak memory ("Maximum resident
   set size").
 

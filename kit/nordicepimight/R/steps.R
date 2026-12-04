@@ -162,13 +162,11 @@ stop_if_kit_changed <- function(out, now = kit_source()) {
 # The site's `threads`, for every pool a step can start: data.table's OpenMP threads,
 # pedigreegraph's rayon pool, and the forks of EPIMIGHT's mclapply, whose default is 2
 # (Windows' mclapply ignores the option and runs serially). OpenBLAS reads
-# OPENBLAS_NUM_THREADS at startup, so pixi.toml and the image's command set it. 1 when the
-# site file gives no valid value; check reports why.
+# OPENBLAS_NUM_THREADS at startup, so pixi.toml and the image's command set it. read_study
+# gives the default, 1, for an invalid value (check reports it) and no study for a site file
+# it can't read.
 use_threads <- function(study_path) {
-  n <- tryCatch(read_study(study_path)$study$threads, error = function(e) NULL)
-  ok <- is.numeric(n) && length(n) == 1 && !is.na(n) && n >= LIMITS$threads[1] &&
-    n <= LIMITS$threads[2] && n == round(n)
-  n <- if (ok) as.integer(n) else 1L
+  n <- tryCatch(read_study(study_path)$study$threads, error = function(e) NULL) %||% 1L
   data.table::setDTthreads(n)
   pedigreegraph::configure_threads(n)
   options(mc.cores = n)
