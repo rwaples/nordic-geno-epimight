@@ -13,6 +13,8 @@ export PATH="$kit_env/bin:$PATH" CONDA_PREFIX="$kit_env" LC_ALL=C.UTF-8
 export R_HOME="$kit_env/lib/R" R_LIBS='' R_LIBS_SITE='' R_LIBS_USER=/nonexistent
 export R_PROFILE=/dev/null R_PROFILE_USER=/dev/null
 export R_ENVIRON=/dev/null R_ENVIRON_USER=/dev/null
+# As in pixi.toml: one OpenBLAS thread; the site's `threads` sets the kit's own pools.
+export OPENBLAS_NUM_THREADS=1
 
 usage() {
     cmd=${KIT_COMMAND:-nordicepimight}

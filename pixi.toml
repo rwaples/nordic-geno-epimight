@@ -55,6 +55,9 @@ R_LIBS = ""
 R_LIBS_USER = "NULL"
 R_ENVIRON_USER = "NULL"
 R_PROFILE_USER = "NULL"
+# OpenBLAS starts one thread per core at load; the kit does little matrix work, and the
+# site's `threads` is for the pools the kit sets (nordicepimight's use_threads).
+OPENBLAS_NUM_THREADS = "1"
 
 [tasks]
 setup = { cmd = "Rscript kit/setup.R", description = "Build epimight, pedigreegraph and the kit's package into this environment" }

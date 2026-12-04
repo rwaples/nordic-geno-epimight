@@ -96,8 +96,6 @@ read_cohort <- function(path, stratify) {
 run_epimight <- function(study_path, out, dir) {
   inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
   study <- inputs$study
-  setDTthreads(study$threads)
-  pedigreegraph::configure_threads(study$threads)
   options(pedigreegraph.progress = FALSE)
   cohort <- read_cohort(file.path(step_dir(out, "cohort"), "cohort.tsv"), study$stratify)
   pedigree <- inputs$pedigree[, .(person_id = id, mother_id = mother, father_id = father)]

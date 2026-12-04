@@ -97,8 +97,6 @@ cohort_summary <- function(cohort, stratify) {
 
 run_cohort <- function(study_path, out, dir) {
   inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
-  data.table::setDTthreads(inputs$study$threads)
-  pedigreegraph::configure_threads(inputs$study$threads)
   built <- build_cohort(inputs)
   cohort <- built$cohort
   empty <- setdiff(unique(c(inputs$analyses$trait, inputs$analyses$relatives_trait)),

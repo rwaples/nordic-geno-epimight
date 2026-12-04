@@ -116,3 +116,31 @@ test_that("an image tells Apptainer from Docker and names the command the user t
   expect_equal(kit_command("", image = TRUE), "nordicepimight")
   expect_equal(kit_command("", image = FALSE), "pixi run")
 })
+
+test_that("every step runs with the site's threads in each pool", {
+  old <- list(dt = data.table::getDTthreads(), mc = getOption("mc.cores"))
+  on.exit({
+    data.table::setDTthreads(old$dt)
+    options(mc.cores = old$mc)
+  })
+  # pedigreegraph's pool is fixed once used in a process, so the site asks for its size.
+  n <- pedigreegraph::thread_budget()
+  seen <- function(site_threads) {
+    data.table::setDTthreads(n + 1L)
+    options(mc.cores = n + 1L)
+    path <- write_fixture(function(s) {
+      s$site$threads <- site_threads
+      s
+    })
+    got <- NULL
+    run_step("check", function(...) {
+      got <<- c(dt = data.table::getDTthreads(), mc = getOption("mc.cores"),
+                pg = pedigreegraph::thread_budget())
+      TRUE
+    }, c(path, tempfile("out")))
+    got
+  }
+  expect_equal(seen(n), c(dt = n, mc = n, pg = n))
+  # A value check will reject runs nothing in parallel until it is fixed.
+  if (n == 1L) expect_equal(seen("many"), c(dt = 1L, mc = 1L, pg = 1L))
+})
