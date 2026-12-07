@@ -45,12 +45,12 @@ test_that("epimight_runs splits the site's threads, never past them, and one run
   split <- function(threads, runs = NULL, windows = FALSE) {
     unlist(epimight_split(list(threads = threads, epimight_runs = runs), windows))
   }
-  expect_equal(split(1L), c(runs = 1, threads = 1))
-  expect_equal(split(8L), c(runs = 4, threads = 2))
-  expect_equal(split(10L, 4L), c(runs = 4, threads = 2))
-  expect_equal(split(2L, 4L), c(runs = 2, threads = 1))
-  expect_equal(split(8L, 1L), c(runs = 1, threads = 8))
-  expect_equal(split(8L, 4L, windows = TRUE), c(runs = 1, threads = 8))
+  expect_equal(split(1L), c(runs = 1, threads = 1, total = 1))
+  expect_equal(split(8L), c(runs = 4, threads = 2, total = 8))
+  expect_equal(split(10L, 4L), c(runs = 4, threads = 2, total = 10))
+  expect_equal(split(2L, 4L), c(runs = 2, threads = 1, total = 2))
+  expect_equal(split(8L, 1L), c(runs = 1, threads = 8, total = 8))
+  expect_equal(split(8L, 4L, windows = TRUE), c(runs = 1, threads = 8, total = 8))
 })
 
 # A pipeline whose calls read what earlier stages put in its cache, as EPIMIGHT's do: h2 reads
@@ -91,7 +91,8 @@ test_that("calls run at once read the stages before them and give the serial res
   jobs <- fake_jobs()
   quiet <- function(runs) {
     ran <- NULL
-    utils::capture.output(ran <- run_jobs(fake_pipeline(), jobs, runs))
+    split <- list(runs = runs, threads = 1L, total = runs)
+    utils::capture.output(ran <- run_jobs(fake_pipeline(), jobs, split))
     ran
   }
   serial <- quiet(1L)
@@ -101,18 +102,41 @@ test_that("calls run at once read the stages before them and give the serial res
   expect_equal(value(forked), value(serial))
   expect_equal(value(forked), c(2, 4, 6, 8, 12, 16, 24))
   pids <- vapply(forked, function(o) o$result$pid, 0)
-  # The first CIF runs in the parent, so EPIMIGHT's row index is built once; the rest fork.
-  expect_equal(pids[1], Sys.getpid())
-  expect_true(all(pids[-1] != Sys.getpid()))
+  # Each stage's first call runs in the parent, so what EPIMIGHT builds lazily on first use
+  # (the row index, the sandwich's graph) is built once; the rest of a stage forks.
+  # A stage's one remaining call runs in the parent too, as mclapply would run it there.
+  in_parent <- c(TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE)
+  expect_equal(pids == Sys.getpid(), in_parent)
 })
 
 test_that("a forked call whose process dies is an error, not a missing result", {
   skip_on_os("windows")
   ran <- NULL
   suppressWarnings(utils::capture.output(
-    ran <- run_jobs(fake_pipeline(), fake_jobs(c("a", "die", "bb", "ccc")), 2L)
+    ran <- run_jobs(fake_pipeline(), fake_jobs(c("a", "die", "bb", "ccc")),
+                    list(runs = 2L, threads = 1L, total = 2L))
   ))
   expect_equal(ran[[2]]$status, "error")
   expect_match(ran[[2]]$error, "^the forked run of this call failed")
   expect_equal(ran[[3]]$status, "ok")
+})
+
+test_that("the real pipeline gives the same outcomes with 2 runs as with 1", {
+  skip_on_os("windows")
+  inputs <- check_fixture()$inputs
+  cohort <- build_cohort(inputs)$cohort
+  pedigree <- inputs$pedigree[, .(person_id = id, mother_id = mother, father_id = father)]
+  jobs <- plan_jobs(inputs$analyses, inputs$study$stratify)
+  outcomes <- function(runs) {
+    pipeline <- suppressWarnings(epimight::Pipeline$new(pool = cohort, pedigree = pedigree,
+                                                        max_degree = 3L))
+    ran <- NULL
+    utils::capture.output(ran <- run_jobs(pipeline, jobs,
+                                          list(runs = runs, threads = 1L, total = runs)))
+    lapply(ran, function(o) o[c("status", "error", "result", "warnings")])
+  }
+  serial <- outcomes(1L)
+  expect_true(any(vapply(serial, `[[`, "", "status") == "ok"))
+  expect_true(all(c("h2", "h2_pooled", "rg", "rg_pooled") %in% jobs$kind))
+  expect_identical(outcomes(2L), serial)
 })

@@ -317,7 +317,7 @@ threads: 4
 | `pedigree_path` | `pedigree_validated.tsv` from section 1.4; it need not be in `data_folder` | required |
 | `study_end` | This window's end of follow-up (section 2.4). On or after every `status_date` | required |
 | `threads` | Cores to use, a whole number from 1 to 1024. Don't set it above the cores you were given. Peak memory grows with it ([run-with-pixi.md](run-with-pixi.md)) | optional, default 1 |
-| `epimight_runs` | EPIMIGHT calls the epimight step runs at once, a whole number from 1 to 1024; it uses at most `threads`, and each call gets an equal share of them. Each adds memory ([run-with-pixi.md](run-with-pixi.md)) | optional, default 4 |
+| `epimight_runs` | EPIMIGHT calls the epimight step runs at once, a whole number from 1 to 1024; it uses at most `threads`, and each call gets an equal share of them. Each adds memory; changing it later means rerunning `check` ([run-with-pixi.md](run-with-pixi.md)) | optional, default 4 |
 | `multiple_birth_column` | The pedigree's multiple-birth column, if it has one (section 1.3) | optional |
 
 Any other key stops `check`. Relative paths are read from the site file's folder, not the

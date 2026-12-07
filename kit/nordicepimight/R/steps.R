@@ -167,7 +167,7 @@ stop_if_kit_changed <- function(out, now = kit_source()) {
 # The site's `threads`, for every pool a step can start: data.table's OpenMP threads,
 # pedigreegraph's rayon pool, and the forks of EPIMIGHT's mclapply, whose default is 2
 # (Windows' mclapply ignores the option and runs serially). The epimight step splits them
-# among its runs (epimight_split), each run's pools taking its share. OpenBLAS reads
+# among its runs (epimight_split; data.table stays on one thread in a fork). OpenBLAS reads
 # OPENBLAS_NUM_THREADS at startup, so pixi.toml and the image's command set it. read_study
 # gives the defaults for an invalid value (check reports it) and no study for a site file it
 # can't read.

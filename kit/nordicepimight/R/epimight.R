@@ -64,73 +64,94 @@ plan_jobs <- function(analyses, stratify) {
 }
 
 # The stages of the step's calls: each reads the cache the stages before it filled (the CIF
-# curves; the h2s), so the calls of one stage can run at once. CACHE_TYPES is the cache each
-# call fills, under its own arguments.
-STAGES <- c(cif = 1L, h2 = 2L, h2_pooled = 2L, rg = 3L, rg_pooled = 3L)
+# curves; the h2s, which h2_pooled and rg read; the rgs, which rg_pooled reads), so the calls
+# of one stage can run at once. CACHE_TYPES is the cache each call fills, under its own
+# arguments.
+STAGES <- c(cif = 1L, h2 = 2L, h2_pooled = 3L, rg = 3L, rg_pooled = 4L)
 CACHE_TYPES <- c(cif = "cif", h2 = "h2", h2_pooled = "h2_pooled", rg = "rg", rg_pooled = "rg")
+FORK_FAILED <- "the forked run of this call failed"
 
 # How the epimight step splits the site's threads: `epimight_runs` calls at once, at most
-# `threads`, each with `threads %/% runs` threads for its own pools. Each run is a fork that
-# holds its own working copy of a call's data, so memory grows with runs. Windows can't fork,
-# so it runs one call at a time.
+# `threads`, each a fork with `threads %/% runs` threads for pedigreegraph's pool and
+# EPIMIGHT's CIF mclapply; data.table runs on one thread in a fork. A call run in the parent
+# uses all `threads` for data.table and mclapply; pedigreegraph's pool keeps the per-run
+# count, which a process can't change. Each fork holds its own working copy of a call's
+# data, so memory grows with runs. Windows can't fork, so it runs one call at a time.
 epimight_split <- function(study, windows = .Platform$OS.type == "windows") {
   threads <- study$threads %||% 1L
   runs <- if (windows) 1L else min(study$epimight_runs %||% 4L, threads)
-  list(runs = runs, threads = max(1L, threads %/% runs))
+  list(runs = runs, threads = max(1L, threads %/% runs), total = threads)
 }
 
 report_job <- function(job, o) {
   cat(sprintf("  %-50s %-5s %6.1fs%s\n", job$job, o$status, o$seconds,
               if (is.na(o$error)) "" else paste0("  ", o$error)))
+  flush(stdout())
 }
 
-# Every call's outcome, in `jobs` order: one stage at a time, its calls `runs` at once. A
-# forked call's cache entry is added to the parent's pipeline, so the next stage's forks
-# read it as a serial run would; the results are the same as a serial run's.
-run_jobs <- function(pipeline, jobs, runs) {
+# A call run in the parent, with data.table and mclapply on `n` threads.
+parent_job <- function(pipeline, job, n) {
+  old <- data.table::setDTthreads(n)
+  old_cores <- options(mc.cores = n)
+  on.exit({
+    data.table::setDTthreads(old)
+    options(old_cores)
+  })
+  o <- run_job(pipeline, job)
+  report_job(job, o)
+  o
+}
+
+# Every call's outcome, in `jobs` order: one stage at a time, its calls `split$runs` at once.
+# The first call of each stage runs in the parent, so what EPIMIGHT builds lazily on first
+# use is built once and every fork shares it: the pool's row index in get_tte
+# (rwaples/epimight#14) on the first CIF, the sandwich's pedigree graph on the first h2. A
+# forked call's cache entry is added to the parent's pipeline, so the next stage's forks read
+# it as a serial run would; the results are the same as a serial run's.
+run_jobs <- function(pipeline, jobs, split) {
   ran <- vector("list", nrow(jobs))
   stage <- STAGES[jobs$kind]
   for (s in sort(unique(stage))) {
     idx <- which(stage == s)
-    if (runs > 1 && length(idx) > 1) {
-      # get_tte builds the pool's row index on its first call (rwaples/epimight#14). Run in
-      # the parent before the first forks, it is built once and shared instead of per fork.
-      if (s == min(stage)) {
-        ran[idx[1]] <- list(run_job(pipeline, jobs[idx[1]]))
-        report_job(jobs[idx[1]], ran[[idx[1]]])
-        idx <- idx[-1]
-      }
-      ran[idx] <- forked_jobs(pipeline, jobs, idx, runs)
-      for (i in idx) report_job(jobs[i], ran[[i]])
-    } else {
-      for (i in idx) {
-        ran[[i]] <- run_job(pipeline, jobs[i])
-        report_job(jobs[i], ran[[i]])
-      }
+    if (split$runs == 1) {
+      for (i in idx) ran[[i]] <- parent_job(pipeline, jobs[i], split$total)
+      next
     }
+    ran[[idx[1]]] <- parent_job(pipeline, jobs[idx[1]], split$total)
+    rest <- idx[-1]
+    # mclapply runs a single call in the parent, so one left runs as a parent call.
+    if (length(rest) == 1) ran[[rest]] <- parent_job(pipeline, jobs[rest], split$total)
+    if (length(rest) > 1) ran[rest] <- forked_jobs(pipeline, jobs, rest, split)
   }
   ran
 }
 
-# The calls `idx` forked `runs` at a time; each returns its outcome and its cache entry, which
-# is added here. A fork that died (killed for memory, say) is an error the tables step stops on.
-forked_jobs <- function(pipeline, jobs, idx, runs) {
+# The calls `idx` forked `split$runs` at a time. Each fork prints its line when it ends and
+# returns its outcome and, when it differs from the result, its cache entry, which is added
+# here. A fork that died (killed for memory, say) is an error the tables step stops on.
+forked_jobs <- function(pipeline, jobs, idx, split) {
   got <- parallel::mclapply(idx, function(i) {
+    # data.table drops to one thread in a fork, and must stay there: OpenMP can hang in a
+    # child after the parent used it. EPIMIGHT's CIF mclapply takes the run's share.
+    options(mc.cores = split$threads)
     o <- run_job(pipeline, jobs[i])
-    type <- CACHE_TYPES[[jobs$kind[i]]]
-    o$cache <- if (o$status == "ok") pipeline$get_results(type, jobs$args[[i]])
+    report_job(jobs[i], o)
+    entry <- if (o$status == "ok") pipeline$get_results(CACHE_TYPES[[jobs$kind[i]]], jobs$args[[i]])
+    o$cache <- if (!is.null(entry) && identical(entry, o$result)) "result" else entry
     o
-  }, mc.cores = runs, mc.preschedule = FALSE)
+  }, mc.cores = split$runs, mc.preschedule = FALSE)
   lapply(seq_along(idx), function(k) {
     o <- got[[k]]
+    job <- jobs[idx[k]]
     if (!is.list(o) || is.null(o$status)) {
       why <- if (inherits(o, "try-error")) trimws(as.character(o)) else "no result returned"
-      return(list(status = "error", error = paste("the forked run of this call failed:", why),
-                  result = NULL, sandwich = NULL, seconds = NA_real_, warnings = ""))
+      o <- list(status = "error", error = paste0(FORK_FAILED, ": ", why), result = NULL,
+                sandwich = NULL, seconds = NA_real_, warnings = "")
+      report_job(job, o)
+      return(o)
     }
-    if (!is.null(o$cache)) {
-      pipeline$add_results(CACHE_TYPES[[jobs$kind[idx[k]]]], o$cache, jobs$args[[idx[k]]])
-    }
+    entry <- if (identical(o$cache, "result")) o$result else o$cache
+    if (!is.null(entry)) pipeline$add_results(CACHE_TYPES[[job$kind]], entry, job$args[[1]])
     o$cache <- NULL
     o
   })
@@ -179,7 +200,7 @@ run_epimight <- function(study_path, out, dir) {
   split <- epimight_split(study)
   cat(sprintf("epimight: %d calls, %d at a time, %d thread(s) each\n", nrow(jobs), split$runs,
               split$threads))
-  ran <- run_jobs(pipeline, jobs, split$runs)
+  ran <- run_jobs(pipeline, jobs, split)
   results <- stats::setNames(lapply(ran, `[[`, "result"), jobs$job)
   jobs[, `:=`(status = vapply(ran, `[[`, "", "status"),
               error = vapply(ran, `[[`, "", "error"),

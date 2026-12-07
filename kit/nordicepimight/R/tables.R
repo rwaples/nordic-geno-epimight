@@ -279,7 +279,9 @@ classify_jobs <- function(jobs, facts, results, stratify,
     job <- jobs[k]
     predicted <- predict_stop(job, facts, results, stratify, ages)
     stratum_rg <- results[[job_id("rg", job$index_trait, job$relatives_trait, job$relationship)]]
-    if (job$kind == "rg_pooled" && is.null(predicted) && nothing_to_pool(stratum_rg)) {
+    forked_failed <- isTRUE(startsWith(job$error, FORK_FAILED))
+    if (job$kind == "rg_pooled" && is.null(predicted) && !forked_failed &&
+          nothing_to_pool(stratum_rg)) {
       notes[[job$job]] <- NOTES$no_poolable_rg
       next
     }

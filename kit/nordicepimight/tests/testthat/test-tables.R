@@ -285,3 +285,20 @@ test_that("a trait with no proband rows is EPIMIGHT's no-proband stop", {
   expect_equal(nrow(out$findings), 0)
   expect_equal(out$notes[["h2|t1|t1|FS"]], "no proband with rows for t1")
 })
+
+test_that("a dead pooled-rg fork stops the run even when there is nothing to pool", {
+  facts <- list(strata = data.table(trait = c("t1", "t2"), birth_year = "1950"),
+                relatives = data.table(trait = c("t1", "t2"), relationship = "FS", rows = 5,
+                                       affected = 2),
+                links = rg_links(),
+                curves = data.table(index_trait = c("t1", "t2", "t1", "t2", "t1"),
+                                    relatives_trait = c(NA, NA, "t1", "t2", "t2"),
+                                    relationship = c(NA, NA, "FS", "FS", "FS"),
+                                    birth_year = "1950", probands = 2L, cases = 1L))
+  jobs <- data.table(job = job_id("rg_pooled", "t1", "t2", "FS"), kind = "rg_pooled",
+                     index_trait = "t1", relatives_trait = "t2", relationship = "FS",
+                     status = "error", error = paste0(FORK_FAILED, ": no result returned"))
+  results <- list(`rg|t1|t2|FS` = data.table(birth_year = "1950", rg = NaN, se = NaN))
+  out <- classify_jobs(jobs, facts, results, "birth_year")
+  expect_equal(out$findings$code, "epimight_error_unpredicted")
+})

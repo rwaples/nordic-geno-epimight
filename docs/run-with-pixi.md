@@ -103,13 +103,16 @@ with `threads: 2`. EPIMIGHT makes about three calls per analysis plus one per tr
   its own share of the data, so peak memory grows with `threads`. Don't set it above the
   cores you were given.
 - `epimight_runs` (default 4) sets how many EPIMIGHT calls the epimight step runs at once,
-  at most `threads`; each gets `threads` divided by the runs. The step prints the split.
-  Each run is a separate process with its own working copy of a call's data. On a 50-fold
-  copy of the toy (375,000 people in the pedigree, 225,000 with trait rows) with
-  `threads: 8`, the calls took 21 s and 0.9 GB with 1 run, 17 s and 2.7 GB with 4 runs,
-  and 16 s and 4.6 GB with 8; 2 runs were slower than 1. If memory is short, lower
-  `epimight_runs` before `threads`; `epimight_runs: 1` runs one call at a time. On
-  Windows the step always runs one call at a time.
+  at most `threads`. Each run is a separate process with its own working copy of a call's
+  data, and gets `threads` divided by the runs for pedigreegraph and EPIMIGHT's CIF forks;
+  data.table uses one thread in each. The step prints the split. On a 50-fold copy of the
+  toy (375,000 people in the pedigree, 225,000 with trait rows) with `threads: 8`, the
+  step took 28.1 s and 1.0 GB with 1 run, 25.8 s and 1.9 GB with 2, 22.5 s and 2.8 GB
+  with 4, and 21.6 s and 4.2 GB with 8 (medians of 3; peak memory of all its processes),
+  with the same results. If memory is short, lower `epimight_runs`; `epimight_runs: 1`
+  runs one call at a time. It is set in the site file, so changing it means rerunning
+  `check` and `cohort` before `epimight`; set it before the first run. On Windows the step
+  always runs one call at a time.
 - Put `/usr/bin/time -v` in front of a command to see its peak memory ("Maximum resident
   set size").
 
