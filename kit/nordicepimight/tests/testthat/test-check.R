@@ -546,6 +546,13 @@ test_that("in the image, a missing file stop says what the image can see", {
   expect_true(all(startsWith(hint, "check: ") & endsWith(hint, "\n")))
 })
 
+test_that("under Docker, ~ is allowed when HOME is a mounted folder", {
+  # The images run Linux; a Windows HOME (C:/...) is never a container path.
+  skip_on_os("windows")
+  expect_null(image_path_problem("~/traits", image = TRUE, runtime = "docker",
+                                 mounts = c("/", path.expand("~"))))
+})
+
 test_that("an image stops on a path it can't have", {
   expect_null(image_path_problem("D:/register/traits", image = FALSE))
   expect_match(image_path_problem("D:/register/traits", image = TRUE), "Windows path")
@@ -553,9 +560,6 @@ test_that("an image stops on a path it can't have", {
                "Windows path")
   expect_match(image_path_problem("~/traits", image = TRUE, runtime = "docker", mounts = "/"),
                "not your home folder")
-  # With HOME set to a mounted folder, ~ is that folder.
-  expect_null(image_path_problem("~/traits", image = TRUE, runtime = "docker",
-                                 mounts = c("/", path.expand("~"))))
   expect_null(image_path_problem("~/traits", image = TRUE, runtime = "apptainer"))
   expect_null(image_path_problem("/reg/traits", image = TRUE, runtime = "docker"))
   expect_null(image_path_problem("traits", image = TRUE, runtime = "docker"))
