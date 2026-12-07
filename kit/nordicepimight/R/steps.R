@@ -65,8 +65,13 @@ run_folders <- function(study_path, out = NULL) {
     path <- full_path(resolve_path(site, value))
     if (parent) dirname(path) else path
   }
-  folders <- unique(c(site, named("data_folder"), named("pedigree_path", parent = TRUE),
-                      named("plan", parent = TRUE), if (!is.null(out)) dirname(full_path(out))))
+  outermost(c(site, named("data_folder"), named("pedigree_path", parent = TRUE),
+              named("plan", parent = TRUE), if (!is.null(out)) dirname(full_path(out))))
+}
+
+# `folders` without those inside another of them, the root, and the image's own /opt/kit.
+outermost <- function(folders) {
+  folders <- unique(folders)
   within <- function(a, b) a == b || startsWith(a, paste0(b, "/"))
   nested <- vapply(folders, function(f) any(vapply(setdiff(folders, f), within, NA, a = f)), NA)
   folders[!nested & folders != "/" & !vapply(folders, within, NA, b = "/opt/kit")]
@@ -76,9 +81,24 @@ run_folders <- function(study_path, out = NULL) {
 # home folder, the current folder, /tmp and the folders bound; Docker shows only the
 # folders mounted with -v. The hint is the line to paste: `folders` (run_folders) as
 # Apptainer's bind variable, which serves every later command of the shell or job script,
-# or as Docker's -v flags. With no folders it names a placeholder.
-bind_hint <- function(folders = NULL, runtime = container_runtime(), command = kit_command()) {
-  known <- length(folders) > 0
+# or as Docker's -v flags. With no folders it names a placeholder; NULL when Docker
+# already shows every one of them. Under Docker a folder
+# already on a mount needs no flag, and one that exists off every mount is the container's
+# own, such as the working folder /data when no -w was given: the server has no such
+# folder, so the hint says to mount the folder the user runs from.
+bind_hint <- function(folders = NULL, runtime = container_runtime(), command = kit_command(),
+                      mounts = mount_points()) {
+  own <- FALSE
+  if (runtime == "docker" && !is.null(mounts) && length(folders) > 0) {
+    mounted <- vapply(folders, on_mount, NA, mounts = mounts)
+    own <- any(!mounted & dir.exists(folders))
+    folders <- folders[!mounted & !dir.exists(folders)]
+    # Every folder is on a mount: what is missing is missing on the server too.
+    if (length(folders) == 0 && !own) {
+      return(NULL)
+    }
+  }
+  known <- length(folders) > 0 || own
   if (!known) folders <- "/path/to/folder"
   what <- if (known) "the folders this run names" else "the folder the file or folder is in"
   link <- "If a file in one of them is a link, add the folder the link points to."
@@ -94,14 +114,19 @@ bind_hint <- function(folders = NULL, runtime = container_runtime(), command = k
   paste0(
     "The container sees only the folders you mount with -v. Mount ", what,
     ", each at its own path:\n",
-    "  docker run ", paste(sprintf("-v %s", quoted(paste0(folders, ":", folders))), collapse = " "),
-    " IMAGE ", command, " ...\n", link
+    "  docker run ",
+    paste(c(if (own) "-v \"$PWD\":\"$PWD\" -w \"$PWD\"",
+            if (length(folders) > 0) sprintf("-v %s", quoted(paste0(folders, ":", folders)))),
+          collapse = " "),
+    " IMAGE ", command, " ...\n",
+    if (own) "The first mounts the folder you run from and works in it. ", link
   )
 }
 
 # What the kit sees of a path it can't find: the deepest folder that exists and the first
 # part that doesn't, or the link that part is when its target is out of sight. NULL when
-# the path exists.
+# the path exists. For a link, the attribute `folder` is the folder its target is in,
+# which the image must see too.
 explain_missing <- function(path) {
   seen <- "/"
   for (part in strsplit(full_path(path), "/")[[1]][-1]) {
@@ -109,8 +134,9 @@ explain_missing <- function(path) {
     if (!file.exists(here)) {
       target <- Sys.readlink(here)
       if (!is.na(target) && nzchar(target)) {
-        return(sprintf("%s is a link to %s, which is not found", here,
-                       full_path(target, dirname(here))))
+        target <- full_path(target, dirname(here))
+        return(structure(sprintf("%s is a link to %s, which is not found", here, target),
+                         folder = dirname(target)))
       }
       return(sprintf("%s is found, but not %s in it", seen, part))
     }
@@ -284,6 +310,13 @@ run_step <- function(step, fun, args = commandArgs(trailingOnly = TRUE)) {
   }
   if (step != "check" && file.exists(file.path(step_dir(out, "check"), "DONE"))) {
     inputs <- changed_inputs(study_path, out)
+    # Changed inputs first: a site file or plan that names other files leaves the old ones
+    # unread, not missing.
+    if (length(inputs$changed) > 0) {
+      stop(sprintf("these inputs differ from what `%s check` saw in %s; rerun `%s check`:\n  %s",
+                   kit_command(), out, kit_command(),
+                   paste(inputs$changed, collapse = "\n  ")), call. = FALSE)
+    }
     if (length(inputs$gone) > 0) {
       stop(sprintf("these inputs `%s check` read in %s are not found now:\n  %s",
                    kit_command(), out,
@@ -291,11 +324,6 @@ run_step <- function(step, fun, args = commandArgs(trailingOnly = TRUE)) {
                          collapse = "\n  ")),
            if (in_image()) paste0("\n", bind_hint(run_folders(study_path, out))),
            call. = FALSE)
-    }
-    if (length(inputs$changed) > 0) {
-      stop(sprintf("these inputs differ from what `%s check` saw in %s; rerun `%s check`:\n  %s",
-                   kit_command(), out, kit_command(),
-                   paste(inputs$changed, collapse = "\n  ")), call. = FALSE)
     }
     stop_if_kit_changed(out)
   }

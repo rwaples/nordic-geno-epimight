@@ -68,6 +68,13 @@ read_traits <- function(path, data) {
          sprintf("type must be %s", paste(TRAIT_TYPES, collapse = ", ")), path, label("type")),
     flag(is.na(t$file), "trait_file_missing", "no trait file given", path, t$trait)
   )
+  # A path the image can't have stops here, with its reason, and is not looked for.
+  problems <- lapply(t$file, function(file) if (!is.na(file)) image_path_problem(file))
+  for (problem in unique(unlist(problems))) {
+    bad <- vapply(problems, identical, NA, problem)
+    f <- c(f, list(flag(bad, "path_not_in_image", paste("file", problem), path, t$file)))
+  }
+  t[!vapply(problems, is.null, NA), file := NA_character_]
   t[, file_path := ifelse(is.na(file) | is.null(data), NA_character_, resolve_path(data, file))]
   # Without a data folder there is no path to look for; the site file's own stop says why.
   f <- c(f, list(flag(!is.na(t$file_path) & !file.exists(t$file_path), "trait_file_missing",

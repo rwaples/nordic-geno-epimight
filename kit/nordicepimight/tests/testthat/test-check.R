@@ -523,7 +523,18 @@ test_that("in the image, a missing file stop says what the image can see", {
   expect_length(missing_file_hint(not_given, image = TRUE), 0)
   expect_length(missing_file_hint(missing, image = FALSE), 0)
   expect_length(missing_file_hint(other, image = TRUE), 0)
+  expect_equal(kit_command("apptainer run IMAGE"), "apptainer run IMAGE")
+  expect_equal(kit_command("nordicepimight"), "nordicepimight")
+  expect_equal(kit_command("", image = FALSE), "pixi run")
   skip_on_os("windows")
+  # A path that exists but is the wrong kind is not out of sight.
+  wrong_kind <- finding("file_missing", "data_folder folder not found", examples = tempdir())
+  expect_length(missing_file_hint(wrong_kind, image = TRUE), 0)
+  # A trait file the plan puts outside the data folder adds its own folder.
+  outside <- finding("trait_file_missing", "trait file not found",
+                     examples = "/no-such-register/other/t2.tsv")
+  expect_match(missing_file_hint(outside, "/reg/traits", image = TRUE)[2],
+               "/no-such-register/other", fixed = TRUE)
   hidden <- finding("trait_file_missing", "trait file not found",
                     examples = file.path(tempdir(), "no-such-folder", c("t1.tsv", "t2.tsv")))
   hint <- missing_file_hint(hidden, "/reg/traits", image = TRUE)
@@ -553,9 +564,14 @@ test_that("an image stops on a path it can't have", {
   findings <- read_study(path)$findings
   expect_equal(findings[code == "path_not_in_image", examples], "D:/register/traits")
   expect_false("file_missing" %in% findings$code)
-  expect_equal(kit_command("apptainer run IMAGE"), "apptainer run IMAGE")
-  expect_equal(kit_command("nordicepimight"), "nordicepimight")
-  expect_equal(kit_command("", image = FALSE), "pixi run")
+
+  # The plan's trait files too.
+  findings <- check_fixture(function(s) {
+    s$traits[2, file := "D:/register/t2.tsv"]
+    s
+  })$findings
+  expect_equal(findings[code == "path_not_in_image", examples], "D:/register/t2.tsv")
+  expect_false("trait_file_missing" %in% findings$code)
 })
 
 test_that("absolute paths are used as given", {

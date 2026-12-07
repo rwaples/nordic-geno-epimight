@@ -63,16 +63,20 @@ input_files <- function(study_path) {
 
 # In the image, a missing file is most often in a folder the image can't see. The hint says
 # what the kit sees of each missing path and how to show the image the run's `folders`
-# (run_folders). A trait with no file given is a plan error, not a missing file.
+# (run_folders) and those of the missing trait files, which the plan may put outside the
+# data folder. A trait with no file given is a plan error, not a missing file, and a path
+# that exists but is the wrong kind (a file for a folder) needs no mount.
 missing_file_hint <- function(findings, folders = NULL, image = in_image()) {
-  missing <- findings$code == "file_missing" |
-    (findings$code == "trait_file_missing" & findings$message == "trait file not found")
-  if (!image || !any(missing)) {
+  split <- function(keep) unlist(strsplit(findings$examples[keep], "; ", fixed = TRUE))
+  site <- findings$code == "file_missing"
+  trait <- findings$code == "trait_file_missing" & findings$message == "trait file not found"
+  paths <- c(split(site), split(trait))
+  if (!image || !any(site | trait) || (length(paths) > 0 && all(file.exists(paths)))) {
     return(character())
   }
-  paths <- unlist(strsplit(findings$examples[missing], "; ", fixed = TRUE))
-  seen <- unique(unlist(lapply(paths, explain_missing)))
-  paste0("check: ", c(seen, bind_hint(folders)), "\n")
+  seen <- lapply(paths, explain_missing)
+  more <- c(dirname(vapply(split(trait), full_path, "")), unlist(lapply(seen, attr, "folder")))
+  paste0("check: ", c(unique(unlist(seen)), bind_hint(outermost(c(folders, more)))), "\n")
 }
 
 plan_files <- function(study) {
@@ -115,7 +119,9 @@ changed_inputs <- function(study_path, out) {
   now <- input_files(study_path)
   md5 <- stats::setNames(unname(tools::md5sum(now)), names(now))
   both <- intersect(names(now), names(was))
-  changed <- c(setdiff(names(now), names(was)), both[md5[both] != was[both]])
+  # md5sum gives NA for a file that can't be read.
+  changed <- c(setdiff(names(now), names(was)),
+               both[is.na(md5[both]) | md5[both] != was[both]])
   list(changed = now[changed],
        gone = vapply(recorded[setdiff(names(was), names(now))], `[[`, "", "path"))
 }

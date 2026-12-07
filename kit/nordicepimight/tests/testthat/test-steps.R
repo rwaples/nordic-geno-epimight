@@ -73,7 +73,7 @@ test_that("the hint lists the folders a run names, read from the site file as wr
                "\n  export APPTAINER_BIND=/reg/traits,/results\n", fixed = TRUE)
   expect_match(bind_hint(c("/reg/my traits", "/results"), "apptainer"),
                "export APPTAINER_BIND='/reg/my traits,/results'", fixed = TRUE)
-  expect_match(bind_hint(c("/reg/my traits", "/out"), "docker", "nordicepimight"),
+  expect_match(bind_hint(c("/reg/my traits", "/out"), "docker", "nordicepimight", mounts = "/"),
                "docker run -v '/reg/my traits:/reg/my traits' -v /out:/out IMAGE nordicepimight",
                fixed = TRUE)
 })
@@ -90,7 +90,13 @@ test_that("a path that is not found is explained by what the kit does see", {
   expect_equal(explain_missing(file.path(dir, "reg", "pedigree.tsv")),
                sprintf("%s is a link to %s, which is not found",
                        file.path(dir, "reg", "pedigree.tsv"),
-                       file.path(dir, "hidden", "pedigree.tsv")))
+                       file.path(dir, "hidden", "pedigree.tsv")),
+               ignore_attr = TRUE)
+  # The hint then names the folder the link points into.
+  linked <- finding("file_missing", "pedigree_path file not found",
+                    examples = file.path(dir, "reg", "pedigree.tsv"))
+  expect_match(missing_file_hint(linked, file.path(dir, "reg"), image = TRUE)[2],
+               file.path(dir, "hidden"), fixed = TRUE)
   file.symlink("../hidden", file.path(dir, "reg", "more"))
   expect_match(explain_missing(file.path(dir, "reg", "more", "t2.tsv")),
                sprintf("is a link to %s, which", file.path(dir, "hidden")), fixed = TRUE)
@@ -158,6 +164,42 @@ test_that("the same inputs in another folder are not a change", {
   found <- changed_inputs(renamed, out)
   expect_contains(names(found$changed), "other.tsv")
   expect_equal(names(found$gone), "t2.tsv")
+  # t2.tsv is unread, not missing: the step says to rerun check, not that a file is gone.
+  expect_error(run_step("cohort", run_cohort, c(renamed, out)), "differ from what")
+})
+
+test_that("an input that can't be read after check is named as changed", {
+  skip_on_os("windows")
+  local_threads()
+  path <- write_fixture()
+  out <- tempfile("out")
+  capture.output(run_step("check", run_check, c(path, out)))
+  locked <- file.path(dirname(path), "data", "t1.tsv")
+  Sys.chmod(locked, "000")
+  withr::defer(Sys.chmod(locked, "644"))
+  skip_if(file.access(locked, 4) == 0, "this user reads any file")
+  expect_equal(changed_inputs(path, out)$changed, c(t1.tsv = normalizePath(locked)))
+})
+
+test_that("under Docker the hint leaves out mounted folders and the container's own", {
+  skip_on_os("windows")
+  own <- tempfile("data")
+  dir.create(own)
+  hint <- bind_hint(c(own, "/work/site", "/no-such-register/traits"), "docker", "nordicepimight",
+                    mounts = c("/", "/work"))
+  expect_match(hint, paste("docker run -v \"$PWD\":\"$PWD\" -w \"$PWD\"",
+                           "-v /no-such-register/traits:/no-such-register/traits IMAGE"),
+               fixed = TRUE)
+  expect_no_match(hint, own, fixed = TRUE)
+  expect_no_match(hint, "/work/site", fixed = TRUE)
+  # Every folder mounted: nothing to mount, so no hint.
+  expect_null(bind_hint(c("/work/site", "/work/traits"), "docker", mounts = c("/", "/work")))
+  # Only the container's own folder to say: no empty -v flag.
+  expect_match(bind_hint(own, "docker", "nordicepimight", mounts = "/"),
+               "docker run -v \"$PWD\":\"$PWD\" -w \"$PWD\" IMAGE nordicepimight", fixed = TRUE)
+  # Apptainer shows the server's own paths, so every folder is listed.
+  expect_match(bind_hint(c(own, "/work/site"), "apptainer", mounts = c("/", "/work")),
+               paste0("APPTAINER_BIND=", own, ",/work/site"), fixed = TRUE)
 })
 
 test_that("later steps stop when the kit is not the one check ran with", {

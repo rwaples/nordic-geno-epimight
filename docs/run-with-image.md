@@ -48,11 +48,15 @@ folder.
 `apptainer run IMAGE help` lists the commands: `study`, the six steps (`check`, `cohort`,
 `epimight`, `tables`, `report`, `export`), `selftest`, `template` and `pedsum`.
 
-The commands below use `/path/to/data` and `/path/to/out`, and assume this line:
+The commands below use `/path/to/data` and `/path/to/out`, and assume these lines:
 
 ```sh
+mkdir -p /path/to/out
 export APPTAINER_BIND=/path/to/data,/path/to/out
 ```
+
+The line the kit prints replaces any list the variable already holds; keep the folders
+your server's own setup put there.
 
 ## 3. Run the self-test
 
