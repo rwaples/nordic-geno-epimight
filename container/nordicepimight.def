@@ -56,5 +56,7 @@ From: ghcr.io/prefix-dev/pixi@sha256:022f8a2ca2fa6c226461b6b4b07ac7287bf9feb1db0
     apptainer run IMAGE help                   these commands
 
     The shared plan is in the image, at /opt/kit/plan/initial.yaml; the template names it.
-    Bind with --bind every folder the site file names outside your home folder, the
-    current folder and /tmp. The README and docs are under /opt/kit.
+    The image must see every folder the site file names, and OUT/. List those outside
+    your home folder and the current folder once: export APPTAINER_BIND=/a,/b
+    (SINGULARITY_BIND with Singularity). When a folder is out of sight, check prints the
+    line to use. The README and docs are under /opt/kit.

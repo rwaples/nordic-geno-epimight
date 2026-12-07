@@ -1,6 +1,7 @@
 # One Apptainer image carries the kit to servers without internet access
 
-Status: accepted, preliminary (2026-11-09); amended 2026-11-18 (a Docker image)
+Status: accepted, preliminary (2026-11-09); amended 2026-11-18 (a Docker image) and
+2026-12-07 (paths)
 
 ## Context
 
@@ -47,6 +48,19 @@ to it. A site imports the file like any other and runs the kit with `apptainer r
   kit it runs in an image, and sets `KIT_COMMAND` to what its users type before a
   command, which the kit's messages name. The kit tells Apptainer from Docker at run
   time to say whether a folder needs `--bind` or `-v`.
+- Amended 2026-12-07: a path means the same on the server and in the image. The site
+  file, `run.yaml` and every message carry server paths, and the site makes each folder
+  visible at its own path: once per shell with `APPTAINER_BIND`, or with `-v X:X` under
+  Docker. The kit reads the folders from the site file and prints that line when a path
+  is missing. A fixed layout in the image (`/in`, `/out`) and a launcher script on the
+  server were rejected: the first hides where the data are and gives the image its own
+  kind of site file, the second is another program to import and review. Three cases
+  stop the run: an output folder on a Docker container's own disk, which `--rm` would
+  delete; `~` under Docker, where it is the image's `/tmp`; and a Windows path. Docker on
+  Windows is not supported (#17).
+- Amended 2026-12-07: a later step compares each input with what `check` read by its
+  content (md5), not its path. The same bytes in another folder or under another mount
+  are the same input, so moving data or changing a bind does not force `check` again.
 
 ## Consequences
 

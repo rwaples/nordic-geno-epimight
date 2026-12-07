@@ -61,13 +61,18 @@ input_files <- function(study_path) {
   paths[file.exists(paths)]
 }
 
-# In the image, a missing file is most often a folder not bound with --bind. A trait with
-# no file given is a plan error, not a missing file.
-missing_file_hint <- function(findings, image = in_image()) {
-  missing <- any(findings$code == "file_missing" |
-                   (findings$code == "trait_file_missing" &
-                      findings$message == "trait file not found"))
-  if (image && missing) paste0("check: ", bind_hint(), "\n") else character()
+# In the image, a missing file is most often in a folder the image can't see. The hint says
+# what the kit sees of each missing path and how to show the image the run's `folders`
+# (run_folders). A trait with no file given is a plan error, not a missing file.
+missing_file_hint <- function(findings, folders = NULL, image = in_image()) {
+  missing <- findings$code == "file_missing" |
+    (findings$code == "trait_file_missing" & findings$message == "trait file not found")
+  if (!image || !any(missing)) {
+    return(character())
+  }
+  paths <- unlist(strsplit(findings$examples[missing], "; ", fixed = TRUE))
+  seen <- unique(unlist(lapply(paths, explain_missing)))
+  paste0("check: ", c(seen, bind_hint(folders)), "\n")
 }
 
 plan_files <- function(study) {
@@ -100,14 +105,19 @@ md5_lf <- function(path, text = FALSE) {
   unname(tools::md5sum(plain))
 }
 
-# The input files whose path or content differs from what the check step recorded.
+# The inputs that differ from what the check step recorded, matched by name (site, plan,
+# pedigree, each trait file): `changed` holds the paths of those whose content differs or
+# that check did not read, `gone` the recorded paths of those not found now. The path may
+# differ: the same bytes in another folder, or under another mount, are the same input.
 changed_inputs <- function(study_path, out) {
   recorded <- yaml::read_yaml(file.path(step_dir(out, "check"), "run.yaml"))$inputs
-  was <- stats::setNames(vapply(recorded, `[[`, "", "md5"), vapply(recorded, `[[`, "", "path"))
+  was <- vapply(recorded, `[[`, "", "md5")
   now <- input_files(study_path)
-  now <- stats::setNames(unname(tools::md5sum(now)), unname(now))
-  union(setdiff(names(now), names(was)), names(was)[is.na(now[names(was)]) |
-                                                      now[names(was)] != was])
+  md5 <- stats::setNames(unname(tools::md5sum(now)), names(now))
+  both <- intersect(names(now), names(was))
+  changed <- c(setdiff(names(now), names(was)), both[md5[both] != was[both]])
+  list(changed = now[changed],
+       gone = vapply(recorded[setdiff(names(was), names(now))], `[[`, "", "path"))
 }
 
 # Pedigree people per birth decade: how many have a trait-file row (are in the study
@@ -207,7 +217,7 @@ run_check <- function(study_path, out, dir, validate = validate_pedigree) {
   if (has_stop(findings)) {
     cat(sprintf("check: %d stop(s); fix them and rerun. Details in %s\n",
                 sum(findings$severity == "STOP"), file.path(dir, "findings.tsv")))
-    cat(missing_file_hint(findings))
+    cat(missing_file_hint(findings, run_folders(study_path, out)), sep = "")
     return(FALSE)
   }
   saveRDS(result$inputs, file.path(dir, "inputs.rds"))

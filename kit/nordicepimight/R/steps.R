@@ -32,44 +32,133 @@ container_runtime <- function(vars = Sys.getenv(c("APPTAINER_CONTAINER",
   if (any(nzchar(vars))) "apptainer" else "docker"
 }
 
-# Inside an image a file that exists on the server can look missing. Apptainer shows the
-# home folder, the current folder, /tmp and the folders named with --bind; Docker shows
-# only the folders mounted with -v. A link is followed inside the image, so its target must
-# be bound, not the folder the link is in. The example is the command the user typed:
-# `apptainer run --bind ... IMAGE` for the Apptainer image, `apptainer exec --bind ...
-# IMAGE nordicepimight` for the Docker image pulled into Apptainer or Singularity.
-bind_hint <- function(runtime = container_runtime(), command = kit_command()) {
-  if (runtime == "apptainer") {
-    example <- if (startsWith(command, "apptainer run")) {
-      "apptainer run --bind /path/to/folder IMAGE ..."
-    } else {
-      sprintf("apptainer exec --bind /path/to/folder IMAGE %s ...", command)
+# `path` as a full path, whether or not it exists: from `from` when relative, with `.`,
+# `..` and repeated slashes removed. Only the images use it, so it reads Linux paths.
+full_path <- function(path, from = getwd()) {
+  path <- path.expand(path)
+  if (!startsWith(path, "/")) path <- file.path(from, path)
+  kept <- character()
+  for (part in strsplit(path, "/+")[[1]]) {
+    if (part == "..") {
+      kept <- utils::head(kept, -1)
+    } else if (!(part %in% c("", "."))) {
+      kept <- c(kept, part)
     }
-    return(paste(
-      "The image sees only your home folder, the current folder, /tmp and the folders you",
-      "name with --bind. If the file or folder exists, bind the folder it is in:", example,
-      "If the path is a link, or passes through one, bind the folder the link points to."
+  }
+  paste0("/", paste(kept, collapse = "/"))
+}
+
+# The folders a run names, which the image must see: the site file's folder, its
+# data_folder, the folders of its pedigree and plan, and OUT/'s parent. They are read from
+# the site file as written, so they are known even when the image can't see them. A folder
+# inside another one is dropped, and so is the image's own /opt/kit.
+run_folders <- function(study_path, out = NULL) {
+  site <- dirname(full_path(study_path))
+  raw <- if (file.exists(study_path)) {
+    tryCatch(yaml::read_yaml(study_path), error = function(e) NULL)
+  }
+  named <- function(key, parent = FALSE) {
+    value <- if (is.list(raw)) raw[[key]]
+    if (!is.character(value) || length(value) != 1) {
+      return(NULL)
+    }
+    path <- full_path(resolve_path(site, value))
+    if (parent) dirname(path) else path
+  }
+  folders <- unique(c(site, named("data_folder"), named("pedigree_path", parent = TRUE),
+                      named("plan", parent = TRUE), if (!is.null(out)) dirname(full_path(out))))
+  within <- function(a, b) a == b || startsWith(a, paste0(b, "/"))
+  nested <- vapply(folders, function(f) any(vapply(setdiff(folders, f), within, NA, a = f)), NA)
+  folders[!nested & folders != "/" & !vapply(folders, within, NA, b = "/opt/kit")]
+}
+
+# Inside an image a file that exists on the server can look missing. Apptainer shows the
+# home folder, the current folder, /tmp and the folders bound; Docker shows only the
+# folders mounted with -v. The hint is the line to paste: `folders` (run_folders) as
+# Apptainer's bind variable, which serves every later command of the shell or job script,
+# or as Docker's -v flags. With no folders it names a placeholder.
+bind_hint <- function(folders = NULL, runtime = container_runtime(), command = kit_command()) {
+  known <- length(folders) > 0
+  if (!known) folders <- "/path/to/folder"
+  what <- if (known) "the folders this run names" else "the folder the file or folder is in"
+  link <- "If a file in one of them is a link, add the folder the link points to."
+  quoted <- function(x) ifelse(grepl("^[A-Za-z0-9_./,:-]+$", x), x, shQuote(x))
+  if (runtime == "apptainer") {
+    return(paste0(
+      "The image sees only your home folder, the current folder, /tmp and the folders you ",
+      "bind. Bind ", what, ", once for the shell or job script; each must exist:\n",
+      "  export APPTAINER_BIND=", quoted(paste(folders, collapse = ",")), "\n",
+      "With Singularity the variable is SINGULARITY_BIND. ", link
     ))
   }
-  paste(
-    "The container sees only the folders you mount with -v. If the file or folder exists,",
-    "mount the folder it is in at the same path:",
-    sprintf("docker run -v /path/to/folder:/path/to/folder IMAGE %s ...", command),
-    "If the path is a link, or passes through one, mount the folder the link points to."
+  paste0(
+    "The container sees only the folders you mount with -v. Mount ", what,
+    ", each at its own path:\n",
+    "  docker run ", paste(sprintf("-v %s", quoted(paste0(folders, ":", folders))), collapse = " "),
+    " IMAGE ", command, " ...\n", link
   )
 }
 
-# Creates an output folder. In the image, a folder that can't be created is most often
-# under a folder not bound with --bind: the image itself is read-only.
-create_out_dir <- function(dir, image = in_image()) {
+# What the kit sees of a path it can't find: the deepest folder that exists and the first
+# part that doesn't, or the link that part is when its target is out of sight. NULL when
+# the path exists.
+explain_missing <- function(path) {
+  seen <- "/"
+  for (part in strsplit(full_path(path), "/")[[1]][-1]) {
+    here <- file.path(sub("/$", "", seen), part)
+    if (!file.exists(here)) {
+      target <- Sys.readlink(here)
+      if (!is.na(target) && nzchar(target)) {
+        return(sprintf("%s is a link to %s, which is not found", here,
+                       full_path(target, dirname(here))))
+      }
+      return(sprintf("%s is found, but not %s in it", seen, part))
+    }
+    seen <- here
+  }
+  NULL
+}
+
+# The container's mount points, the fifth field of each line of /proc/self/mountinfo; NULL
+# where there is no such file.
+mount_points <- function(file = "/proc/self/mountinfo") {
+  if (!file.exists(file)) {
+    return(NULL)
+  }
+  gsub("\\040", " ", vapply(strsplit(readLines(file), " "), `[`, "", 5), fixed = TRUE)
+}
+
+# Whether `path` is in a folder mounted into the container, not on the container's own disk.
+on_mount <- function(path, mounts) {
+  path <- full_path(path)
+  mounts <- setdiff(mounts, "/")
+  any(path == mounts | startsWith(path, paste0(mounts, "/")))
+}
+
+# Creates an output folder. Under Docker, an output folder on the container's own disk
+# would be deleted with the container, so the run stops. In either image, a folder that
+# can't be created is most often under a folder the image can't see or can't write to;
+# `folders` (run_folders) are those the hint then names.
+create_out_dir <- function(dir, folders = NULL, image = in_image(),
+                           runtime = container_runtime(), mounts = mount_points()) {
+  if (image && runtime == "docker" && !is.null(mounts) && !on_mount(dir, mounts)) {
+    stop(paste(
+      sprintf("the output folder %s is on the container's own disk, which is deleted when",
+              full_path(dir)),
+      "the container exits. Mount the folder you run from at its own path and work in it:",
+      "docker run -v \"$PWD\":\"$PWD\" -w \"$PWD\" ..., or give OUT/ as a full path in a",
+      "folder you mount."
+    ), call. = FALSE)
+  }
   if (!dir.exists(dir) && !dir.create(dir, recursive = TRUE, showWarnings = FALSE)) {
     stop(paste(sprintf("can't create the output folder %s.", dir),
-               if (image) bind_hint() else "Check that you may write there."), call. = FALSE)
+               if (image) bind_hint(folders, runtime) else "Check that you may write there."),
+         call. = FALSE)
   }
   dir
 }
 
-begin_step <- function(out, step) {
+begin_step <- function(out, step, folders = NULL) {
   i <- match(step, STEPS)
   if (i > 1 && !file.exists(file.path(step_dir(out, STEPS[i - 1]), "DONE"))) {
     stop(sprintf("%s has not finished in %s; run `%s %s` first", STEPS[i - 1], out,
@@ -79,7 +168,7 @@ begin_step <- function(out, step) {
     unlink(step_dir(out, later), recursive = TRUE)
     unlink(file.path(out, TOP_LEVEL_OUTPUTS[[later]]))
   }
-  create_out_dir(step_dir(out, step))
+  create_out_dir(step_dir(out, step), folders)
 }
 
 finish_step <- function(out, step) {
@@ -111,7 +200,7 @@ site_template <- function(example) {
   pad <- if (plan[4] == "") "" else strrep(" ", max(1, nchar(plan[3]) - 6))
   body[i] <- paste0("plan: /opt/kit/plan/", plan[2], pad, plan[4])
   c("# Site file for the nordic-geno-epimight image. The image must see every folder below:",
-    "# with Apptainer, --bind those outside your home folder, the current folder and /tmp;",
+    "# with Apptainer, list those outside your home folder in APPTAINER_BIND (or --bind);",
     "# with Docker, mount each with -v at the same path.", body)
 }
 
@@ -190,25 +279,28 @@ run_step <- function(step, fun, args = commandArgs(trailingOnly = TRUE)) {
   study_path <- args[1]
   out <- sub("/+$", "", args[2])
   if (!file.exists(study_path)) {
-    stop(paste(sprintf("%s not found.", study_path), if (in_image()) bind_hint()),
-         call. = FALSE)
+    stop(paste(sprintf("%s not found.", study_path),
+               if (in_image()) bind_hint(run_folders(study_path, out))), call. = FALSE)
   }
   if (step != "check" && file.exists(file.path(step_dir(out, "check"), "DONE"))) {
-    changed <- changed_inputs(study_path, out)
-    gone <- changed[!file.exists(changed)]
-    if (length(gone) > 0) {
-      stop(paste(sprintf("these inputs `%s check` read in %s are not found now:\n  %s",
-                         kit_command(), out, paste(gone, collapse = "\n  ")),
-                 if (in_image()) paste0("\n", bind_hint())), call. = FALSE)
+    inputs <- changed_inputs(study_path, out)
+    if (length(inputs$gone) > 0) {
+      stop(sprintf("these inputs `%s check` read in %s are not found now:\n  %s",
+                   kit_command(), out,
+                   paste(sprintf("%s (check read %s)", names(inputs$gone), inputs$gone),
+                         collapse = "\n  ")),
+           if (in_image()) paste0("\n", bind_hint(run_folders(study_path, out))),
+           call. = FALSE)
     }
-    if (length(changed) > 0) {
-      stop(sprintf("these inputs differ from what `%s check` saw in %s; rerun it:\n  %s",
-                   kit_command(), out, paste(changed, collapse = "\n  ")), call. = FALSE)
+    if (length(inputs$changed) > 0) {
+      stop(sprintf("these inputs differ from what `%s check` saw in %s; rerun `%s check`:\n  %s",
+                   kit_command(), out, kit_command(),
+                   paste(inputs$changed, collapse = "\n  ")), call. = FALSE)
     }
     stop_if_kit_changed(out)
   }
   use_threads(study_path, step)
-  dir <- begin_step(out, step)
+  dir <- begin_step(out, step, if (in_image()) run_folders(study_path, out))
   ok <- fun(study_path, out, dir)
   if (isTRUE(ok)) {
     finish_step(out, step)

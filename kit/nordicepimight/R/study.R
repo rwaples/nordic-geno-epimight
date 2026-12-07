@@ -54,6 +54,22 @@ read_config <- function(path, required, defaults) {
        findings = findings, raw = raw)
 }
 
+# Why an image can't have the path `value`: it starts with a Windows drive letter (the
+# images run Linux; issue 17), or with `~` under Docker, where the home folder is the
+# image's /tmp. NULL for a path it can have, and from a checkout.
+image_path_problem <- function(value, image = in_image(), runtime = container_runtime()) {
+  if (!image) {
+    return(NULL)
+  }
+  if (grepl("^[A-Za-z]:[/\\\\]", value)) {
+    return("is a Windows path, and the image runs Linux; mount the folder and give its path there")
+  }
+  if (startsWith(value, "~") && runtime == "docker") {
+    return("starts with ~, which is not your home folder in the Docker image; give the full path")
+  }
+  NULL
+}
+
 # `values[[key]]` as an existing path resolved from `root`, or NULL with a finding.
 config_path <- function(values, key, root, source, folder = FALSE) {
   value <- values[[key]]
@@ -63,6 +79,11 @@ config_path <- function(values, key, root, source, folder = FALSE) {
   if (!is.character(value) || length(value) != 1) {
     return(list(path = NULL, findings = finding("config_value_invalid",
                                                 paste(key, "must be one path"), source, key)))
+  }
+  problem <- image_path_problem(value)
+  if (!is.null(problem)) {
+    return(list(path = NULL, findings = finding("path_not_in_image", paste(key, problem),
+                                                source, value)))
   }
   path <- resolve_path(root, value)
   exists <- if (folder) dir.exists(path) else file.exists(path) && !dir.exists(path)

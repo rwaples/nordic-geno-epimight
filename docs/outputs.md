@@ -122,7 +122,8 @@ before stopping, so one run shows them all. Each row has:
 | `examples` | Up to ten examples, such as ids |
 
 The check step stops on any input it can't use: unknown keys in the site file, unknown
-columns in the plan's tables, missing files, bad dates or statuses, a code on someone who
+columns in the plan's tables, missing files, a path the image can't have
+(`path_not_in_image`: a Windows path, or `~` under Docker), bad dates or statuses, a code on someone who
 isn't a case, duplicate ids, ids missing from the pedigree, a missing stratum value, anything pedsum finds in the pedigree, or installed
 software that differs from the kit's pinned versions. The formats it checks are in
 [step-0.md](step-0.md).
@@ -148,8 +149,9 @@ These warnings don't stop the run:
 
 ### Later steps
 
-- A step started before the step before it finished, or an input file or the kit changed
-  since `check`. The message names the command to run.
+- A step started before the step before it finished, or an input file's content or the kit
+  changed since `check`. The message names the command to run. The same file in another
+  folder is not a change.
 - The cohort step stops (`trait_no_probands` in `2_cohort/findings.tsv`) when a trait's
   rules leave nobody.
 - The tables step stops (`4_tables/findings.tsv`) when EPIMIGHT's outcome differs from
