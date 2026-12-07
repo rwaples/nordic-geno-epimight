@@ -103,6 +103,9 @@ compare_estimates <- function(tables, expected_dir, analyses) {
   }
   e_h2 <- read("h2.tsv")
   e_rg <- read("rg.tsv")
+  # EPIMIGHT's sandwich interval is the estimate +- 1.96 sandwich SEs (add_sandwich_columns).
+  e_rg[, `:=`(rhh_l95_sandwich = rhh - 1.96 * rhh_se_sandwich,
+              rhh_u95_sandwich = rhh + 1.96 * rhh_se_sandwich)]
   # Strata EPIMIGHT could not estimate are NA rows with a note; the reference has no row.
   noted <- function(d, estimate) d[is.na(get(estimate)) & level == "stratum"]
   h2_noted <- noted(h2, "h2")
@@ -118,8 +121,9 @@ compare_estimates <- function(tables, expected_dir, analyses) {
     compare_tables("toy: rg estimates, native SEs, rhh and h2 at the rg age", rg, e_rg, rg_keys,
                    c("age_min", "age_max", "rg", "se_native", "rhh", "rhh_se_native",
                      "h2_index_at_age", "h2_relatives_at_age")),
-    compare_tables("toy: rg and rhh sandwich SEs", rg, e_rg, rg_keys,
-                   c("se_sandwich", "rhh_se_sandwich"), SANDWICH_RTOL),
+    compare_tables("toy: rg and rhh sandwich SEs and rhh's interval", rg, e_rg, rg_keys,
+                   c("se_sandwich", "rhh_se_sandwich", "rhh_l95_sandwich", "rhh_u95_sandwich"),
+                   SANDWICH_RTOL),
     item("toy: strata without an estimate carry a note",
          if (all(!is.na(c(h2_noted$note, rg_noted$note)))) "PASS" else "FAIL",
          sprintf("%d h2 and %d rg stratum rows NA, each with a note", nrow(h2_noted),

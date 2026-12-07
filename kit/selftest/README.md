@@ -39,7 +39,7 @@ It runs every step in `OUT/run/` and checks:
 - the h², rg, rhh and CIF estimates, their native SEs, and the h², rg and rhh sandwich SEs
   against fitACE_epimight's independent Python values in `expected/h2.tsv`,
   `expected/rg.tsv` and `expected/cif.tsv`, written by its
-  `scripts/kit_selftest_expected.py` at `3417cf4` (branch `main`);
+  `scripts/kit_selftest_expected.py` at `ef685dd` (branch `main`);
 - that `001`, `1` and `1.0` stay three people;
 - that `h2_unestimable` comes out as NA rows with a note;
 - that `OUT/run/6_export/` holds only the shareable files, no count from 1 to

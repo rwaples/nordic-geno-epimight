@@ -159,7 +159,8 @@ test_that("a stratum whose rg EPIMIGHT drops as not finite is a note, not a mism
                                          age_kf = numeric(), age_h2_t1 = numeric(),
                                          age_h2_t2 = numeric(), rg = numeric(), se = numeric(),
                                          sandwich_se = numeric(), sandwich_l95 = numeric(),
-                                         sandwich_u95 = numeric())
+                                         sandwich_u95 = numeric(), rhh = numeric(),
+                                         rhh_sandwich_se = numeric())
   jobs <- data.table(job = job_id("rg", "t1", "t2", "FS"), kind = "rg", index_trait = "t1",
                      relatives_trait = "t2", relationship = "FS", status = "ok",
                      error = NA_character_)
@@ -211,14 +212,15 @@ test_that("rg ages that differ from EPIMIGHT's stop the run", {
                "rg_age_rebuild_mismatch")
 })
 
-test_that("an rg row spans its four read ages and takes rhh from the h2 at each", {
+test_that("an rg row spans its four read ages and gives the h2 at each", {
   results <- uneven_results()
+  rhh <- data.table(rhh = 0.3, rhh_se = 0.05, rhh_sandwich_se = 0.06)
   results[["rg|t1|t2|FS"]] <- data.table(birth_year = "1950", age_kc = 83, age_kf = 90,
                                          age_h2_t1 = 85, age_h2_t2 = 87, rg = 0.8, se = 0.1,
                                          sandwich_se = 0.1, sandwich_l95 = 0.6,
-                                         sandwich_u95 = 1)
+                                         sandwich_u95 = 1, rhh)
   results[["rg_pooled|t1|t2|FS"]] <- data.table(rg = 0.8, se = 0.1, sandwich_se = 0.1,
-                                                sandwich_l95 = 0.6, sandwich_u95 = 1)
+                                                sandwich_l95 = 0.6, sandwich_u95 = 1, rhh)
   analysis <- data.table(analysis_id = "b", analysis = "rg", trait = "t1", relatives_trait = "t2",
                          relationship = "FS")
   facts <- list(strata = data.table(trait = "t1", birth_year = "1950"))
@@ -226,7 +228,8 @@ test_that("an rg row spans its four read ages and takes rhh from the h2 at each"
   block <- rg_block(analysis, facts, results, list(), "birth_year", ages)
   expect_equal(block$age_min, c(83, 83))
   expect_equal(block$age_max, c(90, 90))
-  expect_equal(block[level == "stratum", rhh], 0.8 * sqrt(0.6 * 0.4))
+  expect_equal(block[level == "stratum", .(h2_index_at_age, h2_relatives_at_age)],
+               data.table(h2_index_at_age = 0.6, h2_relatives_at_age = 0.4))
 })
 
 test_that("an h2 stratum whose table-end row was dropped has no h2, a note, and no pool share", {
@@ -303,7 +306,7 @@ test_that("a dead pooled-rg fork stops the run even when there is nothing to poo
   expect_equal(out$findings$code, "epimight_error_unpredicted")
 })
 
-test_that("rg rows carry rhh's SEs and sandwich interval, noting a negative variance", {
+test_that("rg rows carry EPIMIGHT's rhh, its SEs and interval, noting a missing sandwich SE", {
   results <- uneven_results()
   rhh_cols <- function(se) {
     list(rhh = 0.3, rhh_se = 0.05, rhh_l95 = 0.2, rhh_u95 = 0.4, rhh_sandwich_se = se,
@@ -312,19 +315,26 @@ test_that("rg rows carry rhh's SEs and sandwich interval, noting a negative vari
   results[["rg|t1|t2|FS"]] <- data.table(birth_year = "1950", age_kc = 83, age_kf = 90,
                                          age_h2_t1 = 85, age_h2_t2 = 87, rg = 0.8, se = 0.1,
                                          sandwich_se = 0.1, sandwich_l95 = 0.6,
-                                         sandwich_u95 = 1, as.data.table(rhh_cols(0.06)))
+                                         sandwich_u95 = 1, as.data.table(rhh_cols(NA_real_)))
   results[["rg_pooled|t1|t2|FS"]] <- data.table(rg = 0.8, se = 0.1, sandwich_se = 0.1,
                                                 sandwich_l95 = 0.6, sandwich_u95 = 1,
-                                                as.data.table(rhh_cols(NaN)))
+                                                as.data.table(rhh_cols(0.06)))
   analysis <- data.table(analysis_id = "b", analysis = "rg", trait = "t1", relatives_trait = "t2",
                          relationship = "FS")
   facts <- list(strata = data.table(trait = "t1", birth_year = "1950"))
   ages <- list(`rg|t1|t2|FS` = rg_ages(results, "t1", "t2", "FS", "birth_year"))
   block <- rg_block(analysis, facts, results, list(), "birth_year", ages)
   expect_equal(names(block), rg_columns("birth_year"))
+  # rhh is EPIMIGHT's, not recomputed from rg and the h2 values (0.8 * sqrt(0.6 * 0.4)).
+  expect_equal(block$rhh, c(0.3, 0.3))
   expect_equal(block$rhh_se_native, c(0.05, 0.05))
-  expect_equal(block$rhh_se_sandwich, c(0.06, NaN))
+  expect_equal(block$rhh_se_sandwich, c(NA, 0.06))
   expect_equal(block$rhh_l95_sandwich, c(0.25, 0.25))
-  expect_true(is.na(block[level == "stratum", note]))
-  expect_equal(block[level == "pooled", note], NOTES$rhh_sandwich_negative)
+  expect_equal(block$rhh_u95_sandwich, c(0.35, 0.35))
+  expect_equal(block[level == "stratum", note], NOTES$rhh_sandwich_missing)
+  expect_true(is.na(block[level == "pooled", note]))
+  # Without rhh's sandwich columns, rg_block stops rather than noting every rhh.
+  results[["rg|t1|t2|FS"]][, rhh_sandwich_se := NULL]
+  expect_error(rg_block(analysis, facts, results, list(), "birth_year", ages),
+               "has no rhh_sandwich_se")
 })

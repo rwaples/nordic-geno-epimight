@@ -54,12 +54,17 @@ Reading the estimate tables:
 - When EPIMIGHT can't estimate a stratum or an analysis, the row stays, with NA values and
   a note giving the reason. In the oldest birth cohorts this is common: their parents
   often have no trait rows, so they have no affected parent to count.
-- `rhh` is `rg × sqrt(h2_index_at_age × h2_relatives_at_age)`, each h² at the age rg read
-  it. A pooled row's `rhh` is EPIMIGHT's own pool of the strata's rhh, each weighted by its
-  own SE, not rg's weights, so it is not the pooled `rg` times a pooled h²; its two h²
-  columns are NA. Report rhh's sandwich interval, as for rg: it counts the relative pairs'
-  dependence, which `rhh_se_native` treats as independent. It reads only the three CIFs
-  rhh reads, not the h² values.
+- `rhh`, the liability-scale genetic covariance, is EPIMIGHT's; in a stratum it equals
+  `rg × sqrt(h2_index_at_age × h2_relatives_at_age)`, each h² at the age rg read it. A
+  pooled row's `rhh` is EPIMIGHT's own pool of the strata's rhh, each weighted by its own
+  SE, not rg's weights, so it is not the pooled `rg` times a pooled h²; its two h² columns
+  are NA. Report rhh's sandwich interval (`rhh_l95_sandwich`, `rhh_u95_sandwich`), as for
+  rg: it counts the relative pairs' dependence, which `rhh_se_native` treats as
+  independent. rhh is computed from three CIFs (the index trait's population curve, the
+  cross curve and the relatives trait's population curve), not from the h² values, so its
+  sandwich SE carries the uncertainty of those three curves only. A row with an rhh but
+  no rhh sandwich SE (its variance came out negative) has the note "rhh sandwich SE
+  unavailable; no rhh interval".
 - In `cif.tsv`, `cohort` is `population` (everyone with the trait's rows),
   `family_history` (probands with an affected relative of the relationship, for h²) or
   `cross` (probands whose relative has the other trait, for rg). Each curve starts with a

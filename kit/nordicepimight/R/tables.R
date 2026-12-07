@@ -14,7 +14,7 @@ NOTES <- list(
   stratum_no_affected_relative = "no proband in this stratum with a %s relative affected by %s",
   stratum_no_case = "no case of %s among this stratum's probands with a %s relative affected by %s",
   sandwich_negative = "sandwich variance negative; interval unavailable",
-  rhh_sandwich_negative = "rhh sandwich variance negative; its interval unavailable",
+  rhh_sandwich_missing = "rhh sandwich SE unavailable; no rhh interval",
   rg_absent = "rg needs both h2 and a shared age",
   rg_not_finite = "rg not finite at its read ages",
   not_pooled = "%d of %d strata did not enter the pool",
@@ -335,9 +335,17 @@ join_notes <- function(...) {
 }
 
 sandwich_missing <- function(d) d$present & !is.finite(d$se_sandwich)
-# A finite rhh whose sandwich SE is not: its variance came out negative.
-rhh_sandwich_missing <- function(d) {
-  is.finite(d$rhh) & !is.finite(d$rhh_se_sandwich %||% rep(NA_real_, nrow(d)))
+# A finite rhh without a sandwich SE (EPIMIGHT gives NA for a negative variance).
+rhh_sandwich_missing <- function(d) is.finite(d$rhh) & !is.finite(d$rhh_se_sandwich)
+
+# EPIMIGHT's rg results carry rhh's sandwich columns only with rhh_sandwich = TRUE, which the
+# epimight step sets; without them every rhh would be noted as missing its SE.
+need_rhh_sandwich <- function(d, id) {
+  if (!("rhh_sandwich_se" %in% names(d))) {
+    stop(sprintf("%s has no rhh_sandwich_se; EPIMIGHT must run with rhh_sandwich = TRUE", id),
+         call. = FALSE)
+  }
+  d
 }
 
 missing_rows <- function(expected, note) {
@@ -416,7 +424,7 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
   if (!is.null(notes[[id]])) {
     strata <- missing_rows(expected, notes[[id]])
   } else {
-    rg <- copy(results[[id]])
+    rg <- copy(need_rhh_sandwich(results[[id]], id))
     setnames(rg, names(ESTIMATE_RENAME), ESTIMATE_RENAME)
     setnames(rg, names(RHH_RENAME), RHH_RENAME, skip_absent = TRUE)
     rg[, present := TRUE]
@@ -427,24 +435,23 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
     strata[is.na(present), present := FALSE]
     strata[, `:=`(level = "stratum", age_min = pmin(age_kc, age_kf, age_h2_t1, age_h2_t2),
                   age_max = pmax(age_kc, age_kf, age_h2_t1, age_h2_t2),
-                  n_strata = as.integer(present),
-                  rhh = rg * sqrt(h2_index_at_age * h2_relatives_at_age))]
+                  n_strata = as.integer(present))]
     strata[, note := join_notes(ifelse(!present & is.na(h2_index_at_age), NOTES$rg_absent, NA),
                                 ifelse(!present & !is.na(h2_index_at_age), NOTES$rg_not_finite,
                                        NA),
                                 ifelse(sandwich_missing(strata), NOTES$sandwich_negative, NA),
                                 ifelse(rhh_sandwich_missing(strata),
-                                       NOTES$rhh_sandwich_negative, NA))]
+                                       NOTES$rhh_sandwich_missing, NA))]
   }
   pooled_id <- job_id("rg_pooled", i, j, rel)
   pooled <- if (!is.null(notes[[pooled_id]])) {
     data.table(note = notes[[pooled_id]])
   } else {
     entered <- strata[is.finite(rg) & is.finite(se_native)]
-    d <- copy(results[[pooled_id]])[, n_strata := nrow(entered)]
+    d <- copy(need_rhh_sandwich(results[[pooled_id]], pooled_id))[, n_strata := nrow(entered)]
     d <- pooled_values(d, "rg", nrow(expected))[, `:=`(age_min = min(entered$age_min),
                                                        age_max = max(entered$age_max))]
-    d[, note := join_notes(note, ifelse(rhh_sandwich_missing(d), NOTES$rhh_sandwich_negative,
+    d[, note := join_notes(note, ifelse(rhh_sandwich_missing(d), NOTES$rhh_sandwich_missing,
                                         NA))]
   }
   pooled[, level := "pooled"]
