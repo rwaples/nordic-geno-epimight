@@ -514,6 +514,7 @@ test_that("a plan with no rg writes rg_population.tsv with its header", {
 })
 
 test_that("in the image, a missing file stop says what the image can see", {
+  withr::local_envvar(APPTAINER_CONTAINER = "/x/kit.sif")
   missing <- finding("file_missing", "plan file not found")
   other <- finding("trait_duplicate_id", "id listed twice")
   not_given <- finding("trait_file_missing", "no trait file given")
@@ -550,8 +551,11 @@ test_that("an image stops on a path it can't have", {
   expect_match(image_path_problem("D:/register/traits", image = TRUE), "Windows path")
   expect_match(image_path_problem("d:\\register", image = TRUE, runtime = "apptainer"),
                "Windows path")
-  expect_match(image_path_problem("~/traits", image = TRUE, runtime = "docker"),
+  expect_match(image_path_problem("~/traits", image = TRUE, runtime = "docker", mounts = "/"),
                "not your home folder")
+  # With HOME set to a mounted folder, ~ is that folder.
+  expect_null(image_path_problem("~/traits", image = TRUE, runtime = "docker",
+                                 mounts = c("/", path.expand("~"))))
   expect_null(image_path_problem("~/traits", image = TRUE, runtime = "apptainer"))
   expect_null(image_path_problem("/reg/traits", image = TRUE, runtime = "docker"))
   expect_null(image_path_problem("traits", image = TRUE, runtime = "docker"))

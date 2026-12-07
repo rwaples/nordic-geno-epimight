@@ -68,6 +68,17 @@ test_that("the hint lists the folders a run names, read from the site file as wr
                   c(dir, file.path(dirname(dir), "ped")))
   # A site file that can't be read still gives its own folder and OUT/'s.
   expect_setequal(run_folders(file.path(dir, "none.yaml"), "/results/out"), c(dir, "/results"))
+  # OUT/ directly under the root is named itself, not the root.
+  expect_setequal(run_folders(file.path(dir, "none.yaml"), "/out"), c(dir, "/out"))
+  # A site file that is a link is read from its target's folder, as read_study reads it.
+  real <- tempfile("real")
+  dir.create(real)
+  yaml::write_yaml(list(data_folder = "traits"), file.path(real, "site.yaml"))
+  home <- tempfile("home")
+  dir.create(home)
+  file.symlink(file.path(real, "site.yaml"), file.path(home, "site.yaml"))
+  expect_setequal(run_folders(file.path(home, "site.yaml")),
+                  c(normalizePath(home), normalizePath(real)))
 
   expect_match(bind_hint(c("/reg/traits", "/results"), "apptainer"),
                "\n  export APPTAINER_BIND=/reg/traits,/results\n", fixed = TRUE)
@@ -249,10 +260,30 @@ test_that("the image lists its own commands", {
   expect_contains(kit_commands(image = TRUE), c("study", "check", "template", "pedsum", "help"))
 })
 
+test_that("mount points decode mountinfo's octal escapes", {
+  info <- withr::local_tempfile()
+  writeLines(c("1 0 0:1 / / rw - overlay overlay rw",
+               "2 1 0:2 / /work/a\\040b rw - ext4 /dev/x rw",
+               "3 1 0:3 / /work/c\\134d rw - ext4 /dev/y rw"), info)
+  expect_equal(mount_points(info), c("/", "/work/a b", "/work/c\\d"))
+  expect_true(on_mount("/work/c\\d/out", mount_points(info)))
+})
+
 test_that("an image tells Apptainer from Docker and names the command the user typed", {
   expect_equal(container_runtime(c("/x/kit.sif", "")), "apptainer")
   expect_equal(container_runtime(c("", "/x/kit.sif")), "apptainer")
-  expect_equal(container_runtime(c("", "")), "docker")
+  marker <- withr::local_tempfile()
+  writeLines("", marker)
+  expect_equal(container_runtime(c("", ""), docker_marker = marker), "docker")
+  # Neither Apptainer's variables nor Docker's marker: assume nothing about mounts or disk.
+  expect_equal(container_runtime(c("", ""), docker_marker = tempfile()), "other")
+  expect_match(bind_hint("/srv/reg", runtime = "other"),
+               "Make each visible at its own path:\n  /srv/reg", fixed = TRUE)
+  # Only Docker's own disk is deleted on exit; another runtime's output folder is created.
+  out <- file.path(withr::local_tempdir(), "out")
+  expect_equal(create_out_dir(out, image = TRUE, runtime = "other", mounts = "/"), out)
+  expect_error(create_out_dir(file.path(withr::local_tempdir(), "out"), image = TRUE,
+                              runtime = "docker", mounts = "/"), "container's own disk")
   expect_match(bind_hint(runtime = "apptainer"), "export APPTAINER_BIND=/path/to/folder\n",
                fixed = TRUE)
   expect_match(bind_hint(runtime = "apptainer"), "SINGULARITY_BIND", fixed = TRUE)

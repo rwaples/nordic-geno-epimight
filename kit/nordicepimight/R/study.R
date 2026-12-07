@@ -57,14 +57,17 @@ read_config <- function(path, required, defaults) {
 # Why an image can't have the path `value`: it starts with a Windows drive letter (the
 # images run Linux; issue 17), or with `~` under Docker, where the home folder is the
 # image's /tmp. NULL for a path it can have, and from a checkout.
-image_path_problem <- function(value, image = in_image(), runtime = container_runtime()) {
+image_path_problem <- function(value, image = in_image(), runtime = container_runtime(),
+                               mounts = mount_points()) {
   if (!image) {
     return(NULL)
   }
   if (grepl("^[A-Za-z]:[/\\\\]", value)) {
     return("is a Windows path, and the image runs Linux; mount the folder and give its path there")
   }
-  if (startsWith(value, "~") && runtime == "docker") {
+  # ~ is the container's HOME, /tmp unless the run sets HOME to a mounted folder.
+  home_mounted <- !is.null(mounts) && on_mount(path.expand("~"), mounts)
+  if (startsWith(value, "~") && runtime == "docker" && !home_mounted) {
     return("starts with ~, which is not your home folder in the Docker image; give the full path")
   }
   NULL

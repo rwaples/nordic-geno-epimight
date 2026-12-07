@@ -88,7 +88,8 @@ Apptainer), separated by commas, or bind them with `-B` on each command.
 - An output folder that is not in a mounted folder stops the run: it would be deleted with the container
 - A file or folder the container can't see stops the run with a `not found` message and the `-v` flags to add
 - In the site file, write full paths: `~` is not your home folder in the container
-- The image runs Linux, so Windows paths such as `D:/register` are not found. Docker on Windows is not supported ([#17](https://github.com/rwaples/nordic-geno-epimight/issues/17))
+- The image runs Linux, so a Windows path such as `D:/register` in the site file or the
+  plan stops `check` with `path_not_in_image`. Docker on Windows is not supported ([#17](https://github.com/rwaples/nordic-geno-epimight/issues/17))
 - The kit's full guide, including the input formats and step 0, is in `/opt/kit/README.md` and at https://github.com/rwaples/nordic-geno-epimight
 
 ## Building the Image

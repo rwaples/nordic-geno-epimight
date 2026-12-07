@@ -26,10 +26,12 @@ kit_command <- function(command = Sys.getenv("KIT_COMMAND"), image = in_image())
 
 # The runtime the image runs in, which decides what the user can see from it. Apptainer
 # and Singularity set these variables in every container, including one pulled from the
-# Docker image.
+# Docker image; Docker writes /.dockerenv. Any other runtime (Podman, enroot, ...) is
+# "other": the kit names the folders but assumes nothing about its mounts or disk.
 container_runtime <- function(vars = Sys.getenv(c("APPTAINER_CONTAINER",
-                                                  "SINGULARITY_CONTAINER"))) {
-  if (any(nzchar(vars))) "apptainer" else "docker"
+                                                  "SINGULARITY_CONTAINER")),
+                              docker_marker = "/.dockerenv") {
+  if (any(nzchar(vars))) "apptainer" else if (file.exists(docker_marker)) "docker" else "other"
 }
 
 # `path` as a full path, whether or not it exists: from `from` when relative, with `.`,
@@ -49,11 +51,14 @@ full_path <- function(path, from = getwd()) {
 }
 
 # The folders a run names, which the image must see: the site file's folder, its
-# data_folder, the folders of its pedigree and plan, and OUT/'s parent. They are read from
-# the site file as written, so they are known even when the image can't see them. A folder
-# inside another one is dropped, and so is the image's own /opt/kit.
+# data_folder, the folders of its pedigree and plan, and OUT/'s parent (OUT/ itself when
+# that is the root). They are read from the site file as written, so they are known even
+# when the image can't see them. A site file that is a link is read from its target's
+# folder, as read_study reads it, and the link's folder is kept too. A folder inside
+# another one is dropped, and so is the image's own /opt/kit.
 run_folders <- function(study_path, out = NULL) {
-  site <- dirname(full_path(study_path))
+  linked <- dirname(full_path(study_path))
+  site <- if (file.exists(study_path)) dirname(normalizePath(study_path)) else linked
   raw <- if (file.exists(study_path)) {
     tryCatch(yaml::read_yaml(study_path), error = function(e) NULL)
   }
@@ -65,8 +70,12 @@ run_folders <- function(study_path, out = NULL) {
     path <- full_path(resolve_path(site, value))
     if (parent) dirname(path) else path
   }
-  outermost(c(site, named("data_folder"), named("pedigree_path", parent = TRUE),
-              named("plan", parent = TRUE), if (!is.null(out)) dirname(full_path(out))))
+  out_parent <- if (!is.null(out)) {
+    parent <- dirname(full_path(out))
+    if (parent == "/") full_path(out) else parent
+  }
+  outermost(c(site, linked, named("data_folder"), named("pedigree_path", parent = TRUE),
+              named("plan", parent = TRUE), out_parent))
 }
 
 # `folders` without those inside another of them, the root, and the image's own /opt/kit.
@@ -103,6 +112,12 @@ bind_hint <- function(folders = NULL, runtime = container_runtime(), command = k
   what <- if (known) "the folders this run names" else "the folder the file or folder is in"
   link <- "If a file in one of them is a link, add the folder the link points to."
   quoted <- function(x) ifelse(grepl("^[A-Za-z0-9_./,:-]+$", x), x, shQuote(x))
+  if (runtime == "other") {
+    return(paste0(
+      "The container may not see ", what, ". Make each visible at its own path:\n  ",
+      paste(folders, collapse = "\n  "), "\n", link
+    ))
+  }
   if (runtime == "apptainer") {
     return(paste0(
       "The image sees only your home folder, the current folder, /tmp and the folders you ",
@@ -145,13 +160,22 @@ explain_missing <- function(path) {
   NULL
 }
 
-# The container's mount points, the fifth field of each line of /proc/self/mountinfo; NULL
+# The container's mount points, the fifth field of each line of /proc/self/mountinfo, with
+# its octal escapes (\040 space, \011 tab, \012 newline, \134 backslash) decoded; NULL
 # where there is no such file.
 mount_points <- function(file = "/proc/self/mountinfo") {
   if (!file.exists(file)) {
     return(NULL)
   }
-  gsub("\\040", " ", vapply(strsplit(readLines(file), " "), `[`, "", 5), fixed = TRUE)
+  vapply(vapply(strsplit(readLines(file), " "), `[`, "", 5), unescape_octal, "", USE.NAMES = FALSE)
+}
+
+unescape_octal <- function(x) {
+  codes <- regmatches(x, gregexpr("\\\\[0-7]{3}", x))[[1]]
+  for (code in unique(codes)) {
+    x <- gsub(code, intToUtf8(strtoi(substring(code, 2), 8L)), x, fixed = TRUE)
+  }
+  x
 }
 
 # Whether `path` is in a folder mounted into the container, not on the container's own disk.
