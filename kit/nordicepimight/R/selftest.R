@@ -16,6 +16,9 @@ SANDWICH_RTOL <- 1e-6
 RENAMED <- c("001", "1", "1.0")
 UNESTIMABLE <- list(trait = "trait1_no_affected_relatives", relationship = "FS",
                     analysis_id = "h2_unestimable")
+# The toy's stratum whose h2 at the end of its h2 table is dropped (README, "The table-end
+# case"): trait1, FS, born 1950, table end at age 70.
+TABLE_END <- list(trait = "trait1", relationship = "FS", birth_year = "1950", age = 70L)
 
 item <- function(name, verdict, detail) {
   data.table(item = name, verdict = verdict, detail = detail)
@@ -168,6 +171,23 @@ check_unestimable <- function(tables) {
        if (ok) "PASS" else "FAIL", sprintf("%d rows NA, noted '%s'", nrow(rows), want))
 }
 
+# The table-end stratum has no h2, with the note, and no rg for either FS pair (EPIMIGHT
+# reads no earlier h2, rwaples/epimight#17).
+check_table_end <- function(tables) {
+  h2 <- tables$h2[trait == TABLE_END$trait & relationship == TABLE_END$relationship &
+                    level == "stratum" & birth_year == TABLE_END$birth_year]
+  rg <- tables$rg[relationship == TABLE_END$relationship & level == "stratum" &
+                    birth_year == TABLE_END$birth_year]
+  want <- sprintf(NOTES$no_h2_at_end, TABLE_END$age)
+  ok <- nrow(h2) == 1 && is.na(h2$h2) && identical(h2$note, want) && nrow(rg) == 2 &&
+    all(is.na(rg$rg))
+  item("toy: a stratum whose table-end h2 is dropped has no h2 and no rg",
+       if (ok) "PASS" else "FAIL",
+       sprintf("%s %s %s: h2 %s, note '%s'; %d FS rg rows, %d without rg", TABLE_END$trait,
+               TABLE_END$relationship, TABLE_END$birth_year, format(h2$h2[1]), h2$note[1],
+               nrow(rg), sum(is.na(rg$rg))))
+}
+
 # The shareable folder holds only its files, no count from 1 to the threshold, and no paths.
 check_export <- function(run_dir) {
   dir <- step_dir(run_dir, "export")
@@ -269,7 +289,7 @@ run_selftest <- function(out, selftest = "kit/selftest") {
     items <- rbind(items, compare_estimates(tables, expected_dir, analyses),
                    compare_cif(tables$cif[analysis_id != UNESTIMABLE$analysis_id], expected_dir),
                    check_ids(run_dir),
-                   check_unestimable(tables), check_export(run_dir))
+                   check_unestimable(tables), check_table_end(tables), check_export(run_dir))
   }
   items <- rbind(items, check_cohort_cases(selftest, file.path(out, "cohort_cases")),
                  check_broken(toy_dir, file.path(out, "broken")))

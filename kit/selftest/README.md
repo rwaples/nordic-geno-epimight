@@ -6,9 +6,11 @@
 `toy/site.yaml` is its site file, `toy/plan/` its plan and `toy/data/` its data.
 
 - `data/pedigree.tsv`: 7,500 people in five generations of 1,500, with `id, mother, father,
-  sex, birth_date`. The first two generations are founders' lines with no trait rows.
-- `data/trait1.tsv`, `data/trait2.tsv`: one row for each of the 4,500 people in generations 2 to 4,
-  with `id, trait, status, status_date, code`. Status 2 (a competing event) occurs in both.
+  sex, birth_date`, and the four people of the table-end case below. The first two
+  generations are founders' lines with no trait rows.
+- `data/trait1.tsv`, `data/trait2.tsv`: one row for each of the 4,500 people in generations
+  2 to 4 and the two siblings of the table-end case, with
+  `id, trait, status, status_date, code`. Status 2 (a competing event) occurs in both.
 - `plan/`: h² for both traits and rg in both
   directions, for PO, FS and HS, stratified by birth year in 25-year bins (1900, 1925,
   1950).
@@ -28,7 +30,21 @@ git show python-v0:selftest/toy/pool.tsv > /tmp/old_pool.tsv
 pixi run Rscript kit/selftest/build/make_toy.R /tmp/old_pedigree.tsv /tmp/old_pool.tsv kit/selftest/toy/data
 ```
 
-`python-v0` is a local branch, not on GitHub.
+`python-v0` is a local branch, not on GitHub. It does not add the table-end case.
+
+### The table-end case
+
+The last rows of the three data files were added by hand: founders 7500 and 7501, with no
+trait rows, and their children 7502 and 7503, born in 1952. 7502 is a trait1 case at age
+68; 7503 is censored at 70 with 7502 as an affected full sibling. Everyone else born in
+the 1950 bin is followed to 65, so at 70, the last age the trait1 population and FS
+family-history CIFs of that bin share, the population CIF has risen (to 0.496) past the
+family-history one (0.167). h² there is not above 1e-10, and EPIMIGHT reads h² only at
+that age, the end of the h² table (rwaples/epimight#17): the stratum has no h² and leaves
+the pool, and both FS rg analyses have no rg for 1950. Before the rule, h² stepped back
+to age 58. Both siblings are trait2 censored at 70. A CIF row at a cause-1 age gives
+F(age-), so the case is at 68, not 70: the population curve's last row, at 70, then holds
+the jump.
 
 ## What `pixi run selftest OUT/` checks
 
