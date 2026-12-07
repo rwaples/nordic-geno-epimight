@@ -29,9 +29,11 @@ usage() {
     cat <<EOF
 
 The shared plan is in the image, at /opt/kit/plan/initial.yaml; the template names it.
-The image must see every folder the site file names: with Apptainer, --bind those
-outside your home folder, the current folder and /tmp; with Docker, mount each with -v at
-the same path. The README and docs are under /opt/kit.
+The image must see every folder the site file names, and OUT/. With Apptainer, list those
+outside your home folder and the current folder once: export APPTAINER_BIND=/a,/b
+(SINGULARITY_BIND with Singularity). With Docker, mount each with -v at the same path.
+When a folder is out of sight, check prints the line to use. The README and docs are
+under /opt/kit.
 EOF
 }
 

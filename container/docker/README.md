@@ -27,9 +27,10 @@ Installed versions are listed in `/etc/nordic-geno-epimight-version`.
 
 ## Usage
 
-The container sees only the folders you mount. Mount each folder the site file names at
-the same path inside the container, so the paths in the site file work as written, and
-run as yourself so the output belongs to you:
+The container sees only the folders you mount. Mount the folder you run from and each
+folder the site file names at the same path inside the container, so the paths in the
+site file work as written. Work in the first (`-w`), and run as yourself so the output
+belongs to you:
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" \
@@ -40,25 +41,29 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 ### Basic Usage
 
+Every command that reads or writes your files uses the same mounts:
+
 ```bash
 # Show the commands
 docker run --rm biopsyk/nordic-geno-epimight nordicepimight help
 
-# Run the self-test on the kit's toy study (about 2 minutes)
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data \
-  biopsyk/nordic-geno-epimight nordicepimight selftest selftest-out/
-
 # Write a site file to fill in; it already names the plan in the image
 docker run --rm biopsyk/nordic-geno-epimight nordicepimight template > denmark.yaml
 
+# The mounts, once for the shell
+kit=(docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":"$PWD" -w "$PWD"
+     -v /path/to/registers:/path/to/registers biopsyk/nordic-geno-epimight)
+
+# Run the self-test on the kit's toy study (about 2 minutes)
+"${kit[@]}" nordicepimight selftest selftest-out/
+
 # Check and repair the pedigree with pedsum (step 0)
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data \
-  biopsyk/nordic-geno-epimight nordicepimight pedsum validate \
-  --in pedigree.tsv --out pedsum/ --birth-date-col birth_date --twin-max-days 1
+"${kit[@]}" nordicepimight pedsum validate \
+  --in /path/to/registers/pedigree.tsv --out pedsum/ \
+  --birth-date-col birth_date --twin-max-days 1
 
 # One step at a time: check, cohort, epimight, tables, report, export
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":"$PWD" -w "$PWD" \
-  biopsyk/nordic-geno-epimight nordicepimight check denmark.yaml out/
+"${kit[@]}" nordicepimight check denmark.yaml out/
 ```
 
 Send `out/6_export/` only. Everything else in `out/` holds individual-level data.
@@ -68,18 +73,22 @@ Send `out/6_export/` only. Everything else in `out/` holds individual-level data
 ```bash
 singularity pull docker://biopsyk/nordic-geno-epimight:1.1.0
 singularity exec nordic-geno-epimight_1.1.0.sif nordicepimight help
-singularity exec -B /path/to/registers nordic-geno-epimight_1.1.0.sif \
-  nordicepimight study denmark.yaml out/
+export SINGULARITY_BIND=/path/to/registers
+singularity exec nordic-geno-epimight_1.1.0.sif nordicepimight study denmark.yaml out/
 ```
 
-Singularity shows the container your home folder, the current folder and `/tmp`; bind
-every other folder the site file names with `-B`.
+Singularity shows the container your home folder, the current folder and `/tmp`; list
+every other folder the site file names in `SINGULARITY_BIND` (`APPTAINER_BIND` with
+Apptainer), separated by commas, or bind them with `-B` on each command.
 
 ## Notes
 
 - The container runs as a non-root user; pass `--user "$(id -u):$(id -g)"` so it can write to your folders
-- The working directory is `/data`
-- A file or folder the container can't see stops the run with a `not found` message and a reminder to mount it
+- The working directory is `/data` unless you set it with `-w`
+- An output folder that is not in a mounted folder stops the run: it would be deleted with the container
+- A file or folder the container can't see stops the run with a `not found` message and the `-v` flags to add
+- In the site file, write full paths: `~` is not your home folder in the container
+- The image runs Linux, so Windows paths such as `D:/register` are not found. Docker on Windows is not supported ([#17](https://github.com/rwaples/nordic-geno-epimight/issues/17))
 - The kit's full guide, including the input formats and step 0, is in `/opt/kit/README.md` and at https://github.com/rwaples/nordic-geno-epimight
 
 ## Building the Image

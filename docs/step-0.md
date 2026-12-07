@@ -321,7 +321,9 @@ threads: 4
 | `multiple_birth_column` | The pedigree's multiple-birth column, if it has one (section 1.3) | optional |
 
 Any other key stops `check`. Relative paths are read from the site file's folder, not the
-folder you run from; with the image, use full paths. **[kit]**
+folder you run from. With the image, every path must lead to a folder the image sees
+([run-with-image.md, section 2](run-with-image.md#2-show-the-image-your-folders)); full
+paths are the simplest. **[kit]**
 
 ## 4. Checks
 

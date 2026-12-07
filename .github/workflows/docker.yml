@@ -1,6 +1,7 @@
 # Builds the kit's Docker image (container/docker/, ADR 0006) from this commit and runs it
-# as a collaborator would: help, the template, the self-test as an ordinary user, and a
-# check whose data folder is not mounted. Nothing is pushed; BioPsyk/imagelib publishes
+# as a collaborator would: help, the template, the self-test as an ordinary user, a check
+# whose data folder is not mounted, and a self-test with no folder mounted, which must
+# stop. Nothing is pushed; BioPsyk/imagelib publishes
 # the image to Docker Hub from its copy of container/docker/.
 name: docker
 
@@ -38,7 +39,8 @@ jobs:
       - name: Run as a collaborator would
         run: |
           set -euo pipefail
-          run() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data nordic-geno-epimight:ci "$@"; }
+          # The documented mounts: the current folder at its own path, and work in it.
+          run() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":"$PWD" -w "$PWD" nordic-geno-epimight:ci "$@"; }
           cd "$(mktemp -d)"
           docker run --rm nordic-geno-epimight:ci | tee help.txt
           grep -q "nordicepimight template" help.txt
@@ -47,7 +49,7 @@ jobs:
           grep -q "^plan: /opt/kit/plan/initial.yaml" site.yaml
           run nordicepimight selftest selftest-out/
           # Only the data folder is out of sight: the pedigree is the toy one in the image.
-          sed -i -e "s#/path/to/trait/files#$PWD/not-mounted#" \
+          sed -i -e "s#/path/to/trait/files#/not-mounted/traits#" \
             -e "s#/path/to/pedigree.tsv#/opt/kit/kit/selftest/toy/data/pedigree.tsv#" site.yaml
           if run nordicepimight check site.yaml out/ > check.txt 2>&1; then
             echo "check passed without its data folder" && exit 1
@@ -56,3 +58,14 @@ jobs:
           grep -q "STOP file_missing \[site.yaml\]: data_folder folder not found" check.txt
           [ "$(grep -c "^  STOP" check.txt)" -eq 1 ]
           grep -q "mount with -v" check.txt
+          # The hint names the folder to mount, not the one already mounted.
+          grep -q -- "-v /not-mounted/traits:/not-mounted/traits" check.txt
+          if grep -q -- "-v $PWD:$PWD" check.txt; then
+            echo "the hint names a folder that is already mounted" && exit 1
+          fi
+          # With no folder mounted the output would be deleted with the container.
+          if docker run --rm nordic-geno-epimight:ci nordicepimight selftest out/ > unmounted.txt 2>&1; then
+            echo "the self-test ran with no folder mounted" && exit 1
+          fi
+          cat unmounted.txt
+          grep -q "container's own disk" unmounted.txt
