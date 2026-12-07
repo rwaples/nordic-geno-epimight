@@ -18,6 +18,15 @@ Amended 2026-11-22: the pin moved to the fork's `master` (`779c568`), which merg
 `epimight-wcinc` and adds no change to the estimates. It adds documentation and a stop on a
 meta-analyzed CIF with no row to pool, which the kit never runs (it meta-analyzes only rg).
 
+Amended 2026-12-07: the pin moved to the fork's `master` (`f0d23aa`), which changes the
+estimates. A cross cohort keeps only the index trait's probands (rwaples/epimight#13), and
+stops when none of them has a row for the relatives trait. Every h² (the stratum headline,
+the pool, and the h² rg reads) is read at the end of its h² table, the last age the
+population and family-history CIFs share; a stratum whose h² there was dropped has no h²
+and no rg, where the old pin stepped back to an earlier age (rwaples/epimight#17). The
+pooled rg also carries rhh, pooled on rhh's own SEs. The kit's predicted stops, its rg age
+rebuild and the self-test reference (fitACE_epimight's `"table_end"` rule) follow it.
+
 ## Context
 
 The first version ran EPIMIGHT in BioPsyk's Docker image, pinned by digest. That image

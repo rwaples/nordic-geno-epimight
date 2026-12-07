@@ -104,13 +104,15 @@ test_that("a pooled rg with no stratum to pool is NA with a note, whatever EPIMI
   expect_equal(out$notes[["rg_pooled|t1|t2|FS"]], "no stratum with a finite rg and SE to pool")
 })
 
-# One stratum with uneven follow-up: the five tables share no single last age.
+# One stratum with uneven follow-up: the five tables share no single last age. Each h2 table
+# ends where its population and family-history CIFs last share an age (85 and 87).
 uneven_results <- function() {
   cif <- function(ages) data.table(birth_year = "1950", age = ages)
   h2 <- function(ages, values) data.table(birth_year = "1950", age = ages, h2 = values, se = 0.1)
-  list(`cif|t1` = cif(0:85), `cif|t1|t2|FS` = cif(0:83), `cif|t2` = cif(0:90),
+  list(`cif|t1` = cif(0:85), `cif|t1|t1|FS` = cif(0:86), `cif|t1|t2|FS` = cif(0:83),
+       `cif|t2` = cif(0:90), `cif|t2|t2|FS` = cif(0:87),
        `h2|t1|t1|FS` = h2(84:85, c(0.5, 0.6)),
-       `h2|t2|t2|FS` = h2(86:88, c(0.3, 0.4, 0)))
+       `h2|t2|t2|FS` = h2(86:87, c(0.3, 0.4)))
 }
 
 test_that("rg reads each input at its own last age, as EPIMIGHT does", {
@@ -118,6 +120,27 @@ test_that("rg reads each input at its own last age, as EPIMIGHT does", {
   expect_equal(as.list(at[, .(age_kc, age_kf, age_h2_t1, age_h2_t2)]),
                list(age_kc = 83L, age_kf = 90L, age_h2_t1 = 85L, age_h2_t2 = 87L))
   expect_equal(c(at$h2_index_at_age, at$h2_relatives_at_age), c(0.6, 0.4))
+})
+
+test_that("rg reads no h2 before its table end, so a stratum dropped there has no rg", {
+  results <- uneven_results()
+  results[["cif|t2|t2|FS"]] <- data.table(birth_year = "1950", age = 0:88)
+  expect_equal(nrow(rg_ages(results, "t1", "t2", "FS", "birth_year")), 0)
+  jobs <- data.table(job = job_id("rg", "t1", "t2", "FS"), kind = "rg", index_trait = "t1",
+                     relatives_trait = "t2", relationship = "FS", status = "error",
+                     error = paste("No stratum of the h2 for trait \"t2\" has a usable h2 at the",
+                                   "end of its h2 table"))
+  facts <- list(strata = data.table(trait = c("t1", "t2"), birth_year = "1950"),
+                relatives = data.table(trait = c("t1", "t2"), relationship = "FS", rows = 5,
+                                       affected = 2),
+                curves = data.table(index_trait = c("t1", "t2", "t1", "t2", "t1"),
+                                    relatives_trait = c(NA, NA, "t1", "t2", "t2"),
+                                    relationship = c(NA, NA, "FS", "FS", "FS"),
+                                    birth_year = "1950", probands = 2L, cases = 1L))
+  out <- classify_jobs(jobs, facts, results, "birth_year")
+  expect_equal(nrow(out$findings), 0)
+  expect_equal(out$notes[["rg|t1|t2|FS"]],
+               "no stratum of t2 has a usable h2 at the end of its h2 table")
 })
 
 test_that("rg ages that differ from EPIMIGHT's stop the run", {
@@ -159,6 +182,54 @@ test_that("an rg row spans its four read ages and takes rhh from the h2 at each"
   expect_equal(block$age_min, c(83, 83))
   expect_equal(block$age_max, c(90, 90))
   expect_equal(block[level == "stratum", rhh], 0.8 * sqrt(0.6 * 0.4))
+})
+
+test_that("an h2 stratum whose table-end row was dropped has no h2, a note, and no pool share", {
+  analyses <- data.table(analysis_id = "a", analysis = "h2", trait = "t1", relatives_trait = "t1",
+                         relationship = "FS")
+  cif <- data.table(birth_year = c("1900", "1925"), age = rep(c(0, 10, 20), each = 2))
+  results <- list(
+    `h2|t1|t1|FS` = data.table(birth_year = c("1900", "1925", "1925"), age = c(10, 10, 20),
+                               h2 = c(0.3, 0.2, 0.4), se = 0.1, sandwich_se = c(NA, NA, 0.1),
+                               sandwich_l95 = c(NA, NA, 0.2), sandwich_u95 = c(NA, NA, 0.6)),
+    `cif|t1` = cif, `cif|t1|t1|FS` = cif,
+    `h2_pooled|t1|t1|FS` = data.table(h2 = 0.4, se = 0.1, sandwich_se = 0.1, sandwich_l95 = 0.2,
+                                      sandwich_u95 = 0.6, n_strata = 1L)
+  )
+  block <- h2_block(analyses, facts_of(10, 3, fh_cases = c(2L, 4L)), results, list(),
+                    "birth_year")
+  early <- block[birth_year == "1900"]
+  expect_true(is.na(early$h2))
+  expect_equal(early$n_strata, 0L)
+  expect_match(early$note, "^no usable h2 at age 20, the last age the CIFs share")
+  expect_equal(block[birth_year == "1925", .(h2, age_max, n_strata)],
+               data.table(h2 = 0.4, age_max = 20, n_strata = 1L))
+  expect_true(is.na(block[birth_year == "1925", note]))
+  expect_equal(block[level == "pooled", note], "1 of 2 strata did not enter the pool")
+  # The pool reads table ends too: with no usable row there, EPIMIGHT's stop is predicted.
+  results[["h2|t1|t1|FS"]] <- results[["h2|t1|t1|FS"]][age < 20]
+  stop_text <- "No stratum has a usable h2 with a positive SE at the end of its h2 table"
+  jobs <- job_of("h2_pooled", "error", stop_text)
+  out <- classify_jobs(jobs, facts_of(10, 3, fh_cases = c(2L, 4L)), results, "birth_year")
+  expect_equal(nrow(out$findings), 0)
+  expect_equal(out$notes[["h2_pooled|t1|t1|FS"]], NOTES$no_poolable_stratum)
+})
+
+test_that("a cross curve with no relatives row of an index trait proband is predicted", {
+  cohort <- data.table(trait = c("t1", "t2", "t2"), person_id = c("a", "b", "c"),
+                       relatives_kind = "FS", relatives_n = 1L, relatives_n_trait = 1L)
+  curves <- data.table(index_trait = c("t1", "t2", "t2"), relatives_trait = c("t2", "t2", NA),
+                       relationship = c("FS", "FS", NA))
+  links <- curve_links(cohort, curves)
+  expect_equal(links$rows, c(0L, 2L))
+  facts <- list(relatives = data.table(trait = "t2", relationship = "FS", rows = 2L,
+                                       affected = 2L),
+                links = links,
+                curves = data.table(index_trait = "t1", relatives_trait = NA, relationship = NA,
+                                    birth_year = "1950", probands = 1L, cases = 1L))
+  expect_equal(curve_cause(facts, "t1", "t2", "FS")$code, "no_proband_relative_rows")
+  stop_text <- "No proband of trait \"t1\" has a row for trait \"t2\" and relationship kind \"FS\""
+  expect_true(grepl(STOP_MESSAGES[["no_proband_relative_rows"]], stop_text, fixed = TRUE))
 })
 
 test_that("a trait with no proband rows is EPIMIGHT's no-proband stop", {

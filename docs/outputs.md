@@ -39,12 +39,14 @@ Reading the estimate tables:
 - `level` is `stratum` for one stratum and `pooled` for the fixed-effect pool of the strata.
   `n_strata` counts the strata that entered; a note says when some did not.
 - `age_min` and `age_max`: the ages a stratum's estimate reads. For h² there is one: the
-  oldest age that the population and family-history CIF curves share at which EPIMIGHT
-  gave an h² above 1e-10; a note says when an older shared age had none. Each CIF curve
-  runs to the end of its follow-up. rg reads each input at its own age: the index trait's
-  population and cross curves at the last age they share, the relatives trait's
-  population curve at its last age, and each h² at its last row above 1e-10. `age_min`
-  and `age_max` span those four ages. The pooled row gives the range over its strata.
+  oldest age that the population and family-history CIF curves share, the end of the h²
+  table. When EPIMIGHT's h² there is not above 1e-10 (or its SE is not finite), the
+  stratum has no h², with a note, and stays out of the pool and of rg: an earlier age is
+  not read. Each CIF curve runs to the end of its follow-up. rg reads each input at its
+  own age: the index trait's population and cross curves at the last age they share, the
+  relatives trait's population curve at its last age, and each h² at the end of its h²
+  table. `age_min` and `age_max` span those four ages. The pooled row gives the range
+  over its strata.
 - Report the sandwich interval (`l95_sandwich`, `u95_sandwich`). `se_native` treats every
   relative pair as independent and is there only for comparison.
 - Intervals are not cut to [0, 1]: an h² interval can go below 0 or above 1 in a small

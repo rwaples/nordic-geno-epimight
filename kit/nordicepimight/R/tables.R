@@ -9,30 +9,35 @@
 
 NOTES <- list(
   no_positive_h2 = "no age with positive h2",
+  no_h2_at_end = paste("no usable h2 at age %d, the last age the CIFs share (h2 not above",
+                       "1e-10 there, or its SE not finite); an earlier age is not read"),
   stratum_no_affected_relative = "no proband in this stratum with a %s relative affected by %s",
   stratum_no_case = "no case of %s among this stratum's probands with a %s relative affected by %s",
-  truncated = "h2 at age %d; the CIFs share ages up to %d, where h2 was not above 1e-10",
   sandwich_negative = "sandwich variance negative; interval unavailable",
   rg_absent = "rg needs both h2 and a shared age",
   not_pooled = "%d of %d strata did not enter the pool",
   no_relative_rows = "no %s rows for trait %s",
+  no_proband_relative_rows = "no proband of %s has a %s row for %s",
   no_affected_relative = "no proband with a %s relative affected by %s",
   no_proband = "no proband with rows for %s",
   no_case = "no case of %s",
   no_case_with_relative = "no case of %s among probands with a %s relative affected by %s",
   rg_join_empty = "no age shared by the CIFs and both h2 tables",
-  no_poolable_stratum = "no stratum with a positive h2 and SE",
+  no_poolable_stratum = "no stratum with a usable h2 and a positive SE at the end of its h2 table",
+  no_rg_h2 = "no stratum of %s has a usable h2 at the end of its h2 table",
   no_poolable_rg = "no stratum with a finite rg and SE to pool"
 )
 # The text of the EPIMIGHT stop each predicted cause must produce (Pipeline-class.R).
 STOP_MESSAGES <- c(
   no_relative_rows = "No family history TTE data found",
+  no_proband_relative_rows = "No proband of trait",
   no_affected_relative = "No probands with at least 1 relative",
   no_proband = "No proband TTE data found for trait",
   no_case = "No proband has a cause-1 event",
   no_case_with_relative = "No proband has a cause-1 event",
   rg_join_empty = "After joining all cif and h2 results no data was left",
-  no_poolable_stratum = "No stratum has a finite h2 with a positive SE"
+  no_poolable_stratum = "No stratum has a usable h2 with a positive SE at the end of its h2 table",
+  no_rg_h2 = "No stratum of the h2 for trait"
 )
 ESTIMATE_RENAME <- c(se = "se_native", sandwich_se = "se_sandwich", sandwich_l95 = "l95_sandwich",
                      sandwich_u95 = "u95_sandwich")
@@ -67,14 +72,31 @@ cause <- function(code, ...) list(code = code, text = sprintf(NOTES[[code]], ...
 # decide EPIMIGHT's empty-cohort stops (Pipeline-class.R:728-764, get_tte) and its no-case stop
 # (:837-849, run_cif); a stratum without a case has no CIF row.
 cohort_facts <- function(cohort, stratify, jobs) {
+  curves <- unique(jobs[kind == "cif", .(index_trait, relatives_trait, relationship)])
   list(
     strata = cohort[, unique(.SD), by = trait, .SDcols = stratify],
     relatives = cohort[, .(rows = .N, affected = sum(relatives_n_trait > 0)),
                        by = .(trait, relationship = relatives_kind)],
-    curves = curve_counts(cohort, stratify, unique(jobs[kind == "cif", .(index_trait,
-                                                                         relatives_trait,
-                                                                         relationship)]))
+    curves = curve_counts(cohort, stratify, curves),
+    links = curve_links(cohort, curves)
   )
+}
+
+# Per family-history or cross curve, the relatives rows get_tte joins to the index trait's
+# probands (each person's first row, an inner join on person, rwaples/epimight#13) and how many
+# of them have an affected relative.
+curve_links <- function(cohort, curves) {
+  curves <- curves[!is.na(relationship)]
+  empty <- data.table(index_trait = character(), relatives_trait = character(),
+                      relationship = character(), rows = integer(), affected = integer())
+  rbindlist(c(list(empty), lapply(seq_len(nrow(curves)), function(k) {
+    curve <- curves[k]
+    probands <- cohort[trait == curve$index_trait, unique(person_id)]
+    rows <- unique(cohort[trait == curve$relatives_trait & relatives_kind == curve$relationship],
+                   by = "person_id")
+    joined <- rows[person_id %in% probands]
+    data.table(curve, rows = nrow(joined), affected = sum(joined$relatives_n_trait > 0))
+  })), use.names = TRUE)
 }
 
 # A curve's probands as get_tte takes them: each person's first row of the index trait, kept
@@ -99,10 +121,21 @@ curve_rows <- function(facts, index, relatives = NA, kind = NA) {
   facts$curves[index_trait == index & relatives_trait %in% relatives & relationship %in% kind]
 }
 
-cohort_cause <- function(facts, of_trait, of_relationship) {
+# get_tte's stops on a curve's relatives, in its order: no relatives rows, none of them an index
+# trait proband's, none of those with an affected relative.
+cohort_cause <- function(facts, index, of_trait, of_relationship) {
   r <- facts$relatives[trait == of_trait & relationship == of_relationship]
   if (nrow(r) == 0) return(cause("no_relative_rows", of_relationship, of_trait))
-  if (r$affected == 0) return(cause("no_affected_relative", of_relationship, of_trait))
+  link <- if (!is.null(facts$links)) {
+    facts$links[index_trait == index & relatives_trait == of_trait &
+                  relationship == of_relationship]
+  }
+  linked <- !is.null(link) && nrow(link) == 1
+  if (linked && link$rows == 0) {
+    return(cause("no_proband_relative_rows", index, of_relationship, of_trait))
+  }
+  affected <- if (linked) link$affected else r$affected
+  if (affected == 0) return(cause("no_affected_relative", of_relationship, of_trait))
   NULL
 }
 
@@ -111,7 +144,7 @@ cohort_cause <- function(facts, of_trait, of_relationship) {
 curve_cause <- function(facts, index, relatives = NA, relationship = NA) {
   if (nrow(curve_rows(facts, index)) == 0) return(cause("no_proband", index))
   if (!is.na(relationship)) {
-    found <- cohort_cause(facts, relatives, relationship)
+    found <- cohort_cause(facts, index, relatives, relationship)
     if (!is.null(found)) return(found)
   }
   if (sum(curve_rows(facts, index, relatives, relationship)$cases) > 0) return(NULL)
@@ -132,31 +165,50 @@ last_rows <- function(d, stratify) d[order(age)][, .SD[.N], by = stratify]
 
 RG_AGES <- c("age_kc", "age_kf", "age_h2_t1", "age_h2_t2")
 
-# Each stratum's rg inputs as rg_estimates reads them (Pipeline-class.R:43-79), each at its own
+# Each stratum's h2 table end, as h2_table_end finds it (Pipeline-class.R:145-152): the last age
+# its population and family-history CIFs share. NULL when either curve is missing.
+h2_table_end <- function(results, trait, rel, stratify) {
+  keys <- c("age", stratify)
+  pop <- results[[job_id("cif", trait)]]
+  fh <- results[[job_id("cif", trait, trait, rel)]]
+  if (is.null(pop) || is.null(fh)) return(NULL)
+  merge(pop[, ..keys], fh[, ..keys], by = keys)[, .(age = max(age)), by = stratify]
+}
+
+# Each stratum's h2 row at its table end, where EPIMIGHT reads the headline, the last-age pool
+# and rg's h2 (rwaples/epimight#17); a stratum whose row there was dropped (h2 not above 1e-10,
+# or its SE or interval not finite) has none. NULL when a table is missing.
+h2_at_end <- function(results, trait, rel, stratify) {
+  h2 <- results[[job_id("h2", trait, trait, rel)]]
+  ends <- h2_table_end(results, trait, rel, stratify)
+  if (is.null(h2) || is.null(ends)) return(NULL)
+  merge(ends, h2, by = c(stratify, "age"))
+}
+
+# Each stratum's rg inputs as rg_estimates reads them (Pipeline-class.R:80-116), each at its own
 # last age: the index trait's population and cross curves at the last age they share (age_kc),
-# the relatives trait's population curve at its last age (age_kf), and each h2 at its table's
-# last row with a finite h2 above 0 (age_h2_t1, age_h2_t2, and the h2 values there), joined on
-# the strata. NULL when one of the five tables is missing.
+# the relatives trait's population curve at its last age (age_kf), and each h2 at its table end
+# (age_h2_t1, age_h2_t2, and the h2 values there), joined on the strata; a stratum without an h2
+# row at its table end has no rg. NULL when one of the tables is missing.
 rg_ages <- function(results, i, j, rel, stratify) {
   keys <- c("age", stratify)
   pop_i <- results[[job_id("cif", i)]]
   cross <- results[[job_id("cif", i, j, rel)]]
   pop_j <- results[[job_id("cif", j)]]
-  h2_i <- results[[job_id("h2", i, i, rel)]]
-  h2_j <- results[[job_id("h2", j, j, rel)]]
+  h2_i <- h2_at_end(results, i, rel, stratify)
+  h2_j <- h2_at_end(results, j, rel, stratify)
   if (any(vapply(list(pop_i, cross, pop_j, h2_i, h2_j), is.null, logical(1)))) {
     return(NULL)
   }
   last_age <- function(d, name) setnames(last_rows(d[, ..keys], stratify), "age", name)
-  last_h2 <- function(d, age_name, h2_name) {
-    usable <- d[is.finite(h2) & h2 > 0, c(keys, "h2"), with = FALSE]
-    setnames(last_rows(usable, stratify), c("age", "h2"), c(age_name, h2_name))
+  at_end <- function(d, age_name, h2_name) {
+    setnames(d[, c(keys, "h2"), with = FALSE], c("age", "h2"), c(age_name, h2_name))
   }
   Reduce(function(a, b) merge(a, b, by = stratify), list(
     last_age(merge(pop_i[, ..keys], cross[, ..keys], by = keys), "age_kc"),
     last_age(pop_j, "age_kf"),
-    last_h2(h2_i, "age_h2_t1", "h2_index_at_age"),
-    last_h2(h2_j, "age_h2_t2", "h2_relatives_at_age")
+    at_end(h2_i, "age_h2_t1", "h2_index_at_age"),
+    at_end(h2_j, "age_h2_t2", "h2_relatives_at_age")
   ))
 }
 
@@ -191,21 +243,26 @@ predict_stop <- function(job, facts, results, stratify, ages) {
     h2 = h2_cause(facts, job$index_trait, rel),
     h2_pooled = {
       found <- h2_cause(facts, job$index_trait, rel)
-      h2 <- results[[job_id("h2", job$index_trait, job$index_trait, rel)]]
-      if (is.null(found) && !is.null(h2)) {
-        usable <- last_rows(h2, stratify)[is.finite(h2) & is.finite(se) & se > 0]
+      at_end <- h2_at_end(results, job$index_trait, rel, stratify)
+      if (is.null(found) && !is.null(at_end)) {
+        usable <- at_end[is.finite(h2) & is.finite(se) & se > 0]
         if (nrow(usable) == 0) found <- cause("no_poolable_stratum")
       }
       found
     },
     rg = ,
     rg_pooled = {
-      # rg_estimates draws both population curves, both h2s, then the cross curve (:52-56).
+      # rg_estimates draws both population curves, both h2s, then the cross curve (:89-93),
+      # then reads each h2 at its table end (h2_last_row) and joins the strata.
       i <- job$index_trait
       j <- job$relatives_trait
       found <- curve_cause(facts, i) %||% curve_cause(facts, j) %||%
         curve_cause(facts, i, i, rel) %||% curve_cause(facts, j, j, rel) %||%
         curve_cause(facts, i, j, rel)
+      for (t in c(i, j)) {
+        at_end <- h2_at_end(results, t, rel, stratify)
+        if (is.null(found) && !is.null(at_end) && nrow(at_end) == 0) found <- cause("no_rg_h2", t)
+      }
       at <- rg_ages_of(ages, job$index_trait, job$relatives_trait, rel)
       if (is.null(found) && !is.null(at) && nrow(at) == 0) found <- cause("rg_join_empty")
       found
@@ -294,18 +351,18 @@ h2_block <- function(a, facts, results, notes, stratify) {
   if (!is.null(notes[[id]])) {
     strata <- missing_rows(expected, notes[[id]])
   } else {
-    last <- last_rows(results[[id]], stratify)
+    # The headline is the row at the stratum's h2 table end (run_h2's sandwich columns, the
+    # pool); a stratum whose row there was dropped has none, though earlier rows may exist.
+    last <- h2_at_end(results, trait, rel, stratify)
     setnames(last, names(ESTIMATE_RENAME), ESTIMATE_RENAME)
     last[, present := TRUE]
-    pop <- results[[job_id("cif", trait)]]
-    fh <- results[[job_id("cif", trait, trait, rel)]]
-    keys <- c("age", stratify)
-    both <- merge(pop[, ..keys], fh[, ..keys], by = keys)
-    last_event <- both[, .(last_event = max(age)), by = stratify]
+    ends <- setnames(h2_table_end(results, trait, rel, stratify), "age", "table_end")
+    with_rows <- unique(results[[id]][, ..stratify])[, any_row := TRUE]
     counts <- curve_rows(facts, trait, trait, rel)[, c(stratify, "probands", "cases"), with = FALSE]
     strata <- Reduce(function(x, y) merge(x, y, by = stratify, all.x = TRUE),
-                     list(expected, last, last_event, counts))
+                     list(expected, last, ends, with_rows, counts))
     strata[is.na(present), present := FALSE]
+    strata[is.na(any_row), any_row := FALSE]
     strata[is.na(probands), `:=`(probands = 0L, cases = 0L)]
     strata[, `:=`(level = "stratum", age_min = age, age_max = age, n_strata = as.integer(present))]
     strata[, note := join_notes(
@@ -313,9 +370,9 @@ h2_block <- function(a, facts, results, notes, stratify) {
              NA),
       ifelse(!present & probands > 0 & cases == 0,
              sprintf(NOTES$stratum_no_case, trait, rel, trait), NA),
-      ifelse(!present & cases > 0, NOTES$no_positive_h2, NA),
-      ifelse(present & age < last_event, sprintf(NOTES$truncated, as.integer(age),
-                                                 as.integer(last_event)), NA),
+      ifelse(!present & cases > 0 & !any_row, NOTES$no_positive_h2, NA),
+      ifelse(!present & cases > 0 & any_row,
+             sprintf(NOTES$no_h2_at_end, as.integer(table_end)), NA),
       ifelse(sandwich_missing(strata), NOTES$sandwich_negative, NA)
     )]
   }
