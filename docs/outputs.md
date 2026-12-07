@@ -53,7 +53,9 @@ Reading the estimate tables:
   a note giving the reason. In the oldest birth cohorts this is common: their parents
   often have no trait rows, so they have no affected parent to count.
 - `rhh` is `rg × sqrt(h2_index_at_age × h2_relatives_at_age)`, each h² at the age rg read
-  it.
+  it. A pooled row's `rhh` is EPIMIGHT's own pool of the strata's rhh, each weighted by its
+  own SE, not rg's weights, so it is not the pooled `rg` times a pooled h²; its two h²
+  columns are NA.
 - In `cif.tsv`, `cohort` is `population` (everyone with the trait's rows),
   `family_history` (probands with an affected relative of the relationship, for h²) or
   `cross` (probands whose relative has the other trait, for rg). Each curve starts with a
