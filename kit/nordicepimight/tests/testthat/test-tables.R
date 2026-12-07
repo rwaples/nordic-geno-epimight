@@ -1,8 +1,16 @@
+# The relatives rows each rg curve joins to its probands: all of them, two affected.
+rg_links <- function() {
+  data.table(index_trait = c("t1", "t2", "t1"), relatives_trait = c("t1", "t2", "t2"),
+             relationship = "FS", rows = 5L, affected = 2L)
+}
+
 # fh_cases: each stratum's cases among probands with an affected FS relative.
 facts_of <- function(rows, affected, fh_cases = c(1L, 1L)) {
   strata <- c("1900", "1925")
   list(strata = data.table(trait = "t1", birth_year = strata),
        relatives = data.table(trait = "t1", relationship = "FS", rows = rows, affected = affected),
+       links = data.table(index_trait = "t1", relatives_trait = "t1", relationship = "FS",
+                          rows = rows, affected = affected),
        curves = data.table(birth_year = strata, probands = c(5L, 5L, rep(min(affected, 1L), 2)),
                            cases = c(2L, 2L, fh_cases), index_trait = "t1",
                            relatives_trait = rep(c(NA, "t1"), each = 2),
@@ -91,6 +99,7 @@ test_that("a pooled rg with no stratum to pool is NA with a note, whatever EPIMI
   facts <- list(strata = data.table(trait = c("t1", "t2"), birth_year = "1950"),
                 relatives = data.table(trait = c("t1", "t2"), relationship = "FS", rows = 5,
                                        affected = 2),
+                links = rg_links(),
                 curves = data.table(index_trait = c("t1", "t2", "t1", "t2", "t1"),
                                     relatives_trait = c(NA, NA, "t1", "t2", "t2"),
                                     relationship = c(NA, NA, "FS", "FS", "FS"),
@@ -133,6 +142,7 @@ test_that("rg reads no h2 before its table end, so a stratum dropped there has n
   facts <- list(strata = data.table(trait = c("t1", "t2"), birth_year = "1950"),
                 relatives = data.table(trait = c("t1", "t2"), relationship = "FS", rows = 5,
                                        affected = 2),
+                links = rg_links(),
                 curves = data.table(index_trait = c("t1", "t2", "t1", "t2", "t1"),
                                     relatives_trait = c(NA, NA, "t1", "t2", "t2"),
                                     relationship = c(NA, NA, "FS", "FS", "FS"),
@@ -141,6 +151,40 @@ test_that("rg reads no h2 before its table end, so a stratum dropped there has n
   expect_equal(nrow(out$findings), 0)
   expect_equal(out$notes[["rg|t1|t2|FS"]],
                "no stratum of t2 has a usable h2 at the end of its h2 table")
+})
+
+test_that("a stratum whose rg EPIMIGHT drops as not finite is a note, not a mismatch", {
+  results <- uneven_results()
+  results[["rg|t1|t2|FS"]] <- data.table(birth_year = character(), age_kc = numeric(),
+                                         age_kf = numeric(), age_h2_t1 = numeric(),
+                                         age_h2_t2 = numeric(), rg = numeric(), se = numeric(),
+                                         sandwich_se = numeric(), sandwich_l95 = numeric(),
+                                         sandwich_u95 = numeric())
+  jobs <- data.table(job = job_id("rg", "t1", "t2", "FS"), kind = "rg", index_trait = "t1",
+                     relatives_trait = "t2", relationship = "FS", status = "ok",
+                     error = NA_character_)
+  facts <- list(strata = data.table(trait = c("t1", "t2"), birth_year = "1950"),
+                relatives = data.table(trait = c("t1", "t2"), relationship = "FS", rows = 5,
+                                       affected = 2),
+                links = rg_links(),
+                curves = data.table(index_trait = c("t1", "t2", "t1", "t2", "t1"),
+                                    relatives_trait = c(NA, NA, "t1", "t2", "t2"),
+                                    relationship = c(NA, NA, "FS", "FS", "FS"),
+                                    birth_year = "1950", probands = 2L, cases = 1L))
+  out <- classify_jobs(jobs, facts, results, "birth_year")
+  expect_equal(nrow(out$findings), 0)
+  results[["rg_pooled|t1|t2|FS"]] <- data.table(rg = NA_real_, se = NA_real_)
+  analysis <- data.table(analysis_id = "b", analysis = "rg", trait = "t1", relatives_trait = "t2",
+                         relationship = "FS")
+  notes <- list(`rg_pooled|t1|t2|FS` = NOTES$no_poolable_rg)
+  block <- rg_block(analysis, facts, results, notes, "birth_year", out$ages)
+  expect_equal(block[level == "stratum", note], "rg not finite at its read ages")
+})
+
+test_that("a curve without a relatives link is a kit error, not a silent fallback", {
+  facts <- facts_of(10, 3)
+  facts$links <- facts$links[0]
+  expect_error(curve_cause(facts, "t1", "t1", "FS"), "no relatives link for t1, t1 and FS")
 })
 
 test_that("rg ages that differ from EPIMIGHT's stop the run", {
@@ -155,6 +199,7 @@ test_that("rg ages that differ from EPIMIGHT's stop the run", {
   facts <- list(strata = data.table(trait = c("t1", "t2"), birth_year = "1950"),
                 relatives = data.table(trait = c("t1", "t2"), relationship = "FS", rows = 5,
                                        affected = 2),
+                links = rg_links(),
                 curves = data.table(index_trait = c("t1", "t2", "t1", "t2", "t1"),
                                     relatives_trait = c(NA, NA, "t1", "t2", "t2"),
                                     relationship = c(NA, NA, "FS", "FS", "FS"),

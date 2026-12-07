@@ -15,6 +15,7 @@ NOTES <- list(
   stratum_no_case = "no case of %s among this stratum's probands with a %s relative affected by %s",
   sandwich_negative = "sandwich variance negative; interval unavailable",
   rg_absent = "rg needs both h2 and a shared age",
+  rg_not_finite = "rg not finite at its read ages",
   not_pooled = "%d of %d strata did not enter the pool",
   no_relative_rows = "no %s rows for trait %s",
   no_proband_relative_rows = "no proband of %s has a %s row for %s",
@@ -69,8 +70,8 @@ cause <- function(code, ...) list(code = code, text = sprintf(NOTES[[code]], ...
 
 # Strata per trait; per trait and relationship, the cohort-table rows and those with an
 # affected relative; and per CIF curve the jobs draw and stratum, its probands and cases. These
-# decide EPIMIGHT's empty-cohort stops (Pipeline-class.R:728-764, get_tte) and its no-case stop
-# (:837-849, run_cif); a stratum without a case has no CIF row.
+# decide EPIMIGHT's empty-cohort stops (get_tte, Pipeline-class.R:838-919 at f0d23aa) and its
+# no-case stop (run_cif, :1005); a stratum without a case has no CIF row.
 cohort_facts <- function(cohort, stratify, jobs) {
   curves <- unique(jobs[kind == "cif", .(index_trait, relatives_trait, relationship)])
   list(
@@ -126,16 +127,14 @@ curve_rows <- function(facts, index, relatives = NA, kind = NA) {
 cohort_cause <- function(facts, index, of_trait, of_relationship) {
   r <- facts$relatives[trait == of_trait & relationship == of_relationship]
   if (nrow(r) == 0) return(cause("no_relative_rows", of_relationship, of_trait))
-  link <- if (!is.null(facts$links)) {
-    facts$links[index_trait == index & relatives_trait == of_trait &
-                  relationship == of_relationship]
+  link <- facts$links[index_trait == index & relatives_trait == of_trait &
+                        relationship == of_relationship]
+  if (nrow(link) != 1) {
+    stop(sprintf("no relatives link for %s, %s and %s; cohort_facts builds one per CIF job",
+                 index, of_trait, of_relationship))
   }
-  linked <- !is.null(link) && nrow(link) == 1
-  if (linked && link$rows == 0) {
-    return(cause("no_proband_relative_rows", index, of_relationship, of_trait))
-  }
-  affected <- if (linked) link$affected else r$affected
-  if (affected == 0) return(cause("no_affected_relative", of_relationship, of_trait))
+  if (link$rows == 0) return(cause("no_proband_relative_rows", index, of_relationship, of_trait))
+  if (link$affected == 0) return(cause("no_affected_relative", of_relationship, of_trait))
   NULL
 }
 
@@ -156,7 +155,7 @@ curve_cause <- function(facts, index, relatives = NA, relationship = NA) {
 }
 
 # The first stop of an h2 call, which draws the population curve and then the family history
-# (native_h2, Pipeline-class.R:340-341).
+# (native_h2, Pipeline-class.R:431-432 at f0d23aa).
 h2_cause <- function(facts, trait, relationship) {
   curve_cause(facts, trait) %||% curve_cause(facts, trait, trait, relationship)
 }
@@ -165,8 +164,8 @@ last_rows <- function(d, stratify) d[order(age)][, .SD[.N], by = stratify]
 
 RG_AGES <- c("age_kc", "age_kf", "age_h2_t1", "age_h2_t2")
 
-# Each stratum's h2 table end, as h2_table_end finds it (Pipeline-class.R:145-152): the last age
-# its population and family-history CIFs share. NULL when either curve is missing.
+# Each stratum's h2 table end, as h2_table_end finds it (Pipeline-class.R:147-152 at f0d23aa):
+# the last age its population and family-history CIFs share. NULL when either curve is missing.
 h2_table_end <- function(results, trait, rel, stratify) {
   keys <- c("age", stratify)
   pop <- results[[job_id("cif", trait)]]
@@ -185,11 +184,11 @@ h2_at_end <- function(results, trait, rel, stratify) {
   merge(ends, h2, by = c(stratify, "age"))
 }
 
-# Each stratum's rg inputs as rg_estimates reads them (Pipeline-class.R:80-116), each at its own
-# last age: the index trait's population and cross curves at the last age they share (age_kc),
-# the relatives trait's population curve at its last age (age_kf), and each h2 at its table end
-# (age_h2_t1, age_h2_t2, and the h2 values there), joined on the strata; a stratum without an h2
-# row at its table end has no rg. NULL when one of the tables is missing.
+# Each stratum's rg inputs as rg_estimates reads them (Pipeline-class.R:86-116 at f0d23aa),
+# each at its own last age: the index trait's population and cross curves at the last age they
+# share (age_kc), the relatives trait's population curve at its last age (age_kf), and each h2
+# at its table end (age_h2_t1, age_h2_t2, and the h2 values there), joined on the strata; a
+# stratum without an h2 row at its table end has no rg. NULL when one of the tables is missing.
 rg_ages <- function(results, i, j, rel, stratify) {
   keys <- c("age", stratify)
   pop_i <- results[[job_id("cif", i)]]
@@ -253,13 +252,14 @@ predict_stop <- function(job, facts, results, stratify, ages) {
     rg = ,
     rg_pooled = {
       # rg_estimates draws both population curves, both h2s, then the cross curve (:89-93),
-      # then reads each h2 at its table end (h2_last_row) and joins the strata.
+      # then reads each h2 at its table end (h2_last_row): the relatives trait's first, as
+      # join_strata forces its `y` before its `x`, then joins the strata.
       i <- job$index_trait
       j <- job$relatives_trait
       found <- curve_cause(facts, i) %||% curve_cause(facts, j) %||%
         curve_cause(facts, i, i, rel) %||% curve_cause(facts, j, j, rel) %||%
         curve_cause(facts, i, j, rel)
-      for (t in c(i, j)) {
+      for (t in c(j, i)) {
         at_end <- h2_at_end(results, t, rel, stratify)
         if (is.null(found) && !is.null(at_end) && nrow(at_end) == 0) found <- cause("no_rg_h2", t)
       }
@@ -300,8 +300,11 @@ classify_jobs <- function(jobs, facts, results, stratify,
     } else if (job$kind == "rg") {
       at <- ages[[job$job]]
       if (!is.null(at)) {
-        rebuilt <- rg_age_keys(at, stratify)
+        # EPIMIGHT drops a stratum whose rg comes out NA or infinite
+        # (GeneticCorrelationAnalysis-class.R:97-98), so a rebuilt stratum may have no rg row.
         used <- rg_age_keys(results[[job$job]], stratify)
+        rebuilt <- rg_age_keys(at, stratify)[unique(used[, ..stratify]), on = stratify,
+                                             nomatch = NULL]
         differ <- nrow(fsetdiff(rebuilt, used)) + nrow(fsetdiff(used, rebuilt))
         if (differ > 0) {
           mismatch <- finding("rg_age_rebuild_mismatch",
@@ -412,7 +415,9 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
                   age_max = pmax(age_kc, age_kf, age_h2_t1, age_h2_t2),
                   n_strata = as.integer(present),
                   rhh = rg * sqrt(h2_index_at_age * h2_relatives_at_age))]
-    strata[, note := join_notes(ifelse(!present, NOTES$rg_absent, NA),
+    strata[, note := join_notes(ifelse(!present & is.na(h2_index_at_age), NOTES$rg_absent, NA),
+                                ifelse(!present & !is.na(h2_index_at_age), NOTES$rg_not_finite,
+                                       NA),
                                 ifelse(sandwich_missing(strata), NOTES$sandwich_negative, NA))]
   }
   pooled_id <- job_id("rg_pooled", i, j, rel)
