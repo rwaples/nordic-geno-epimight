@@ -29,7 +29,7 @@ Numbers are rounded to 6 significant digits.
 | File | One row per | Contents |
 |---|---|---|
 | `h2.tsv` | analysis and **stratum**, plus a pooled row per analysis | h² with its sandwich SE and 95% interval, EPIMIGHT's own SE (`se_native`), the age the estimate is for, and a note |
-| `rg.tsv` | the same | rg with the same columns, plus `rhh` and the two h² values it uses |
+| `rg.tsv` | the same | rg with the same columns, plus `rhh` with its sandwich SE and 95% interval (`rhh_se_sandwich`, `rhh_l95_sandwich`, `rhh_u95_sandwich`) and EPIMIGHT's own SE (`rhh_se_native`), and the two h² values it uses |
 | `cif.tsv` | analysis, curve, stratum and age | The cumulative incidence (**CIF**) curves each analysis uses, with `cases`, the cumulative number of cases up to that age |
 | `cohort_summary.tsv` | trait, relationship and stratum | Probands, cases, competing events, censored, probands with relatives and with affected relatives, relatives and affected relatives |
 | `run.yaml` | | How the run was made (below) |
@@ -57,7 +57,9 @@ Reading the estimate tables:
 - `rhh` is `rg × sqrt(h2_index_at_age × h2_relatives_at_age)`, each h² at the age rg read
   it. A pooled row's `rhh` is EPIMIGHT's own pool of the strata's rhh, each weighted by its
   own SE, not rg's weights, so it is not the pooled `rg` times a pooled h²; its two h²
-  columns are NA.
+  columns are NA. Report rhh's sandwich interval, as for rg: it counts the relative pairs'
+  dependence, which `rhh_se_native` treats as independent. It reads only the three CIFs
+  rhh reads, not the h² values.
 - In `cif.tsv`, `cohort` is `population` (everyone with the trait's rows),
   `family_history` (probands with an affected relative of the relationship, for h²) or
   `cross` (probands whose relative has the other trait, for rg). Each curve starts with a

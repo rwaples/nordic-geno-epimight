@@ -107,8 +107,8 @@ with `threads: 2`. EPIMIGHT makes about three calls per analysis plus one per tr
   data, and gets `threads` divided by the runs for pedigreegraph and EPIMIGHT's CIF forks;
   data.table uses one thread in each. The step prints the split. On a 50-fold copy of the
   toy (375,000 people in the pedigree, 225,000 with trait rows) with `threads: 8`, the
-  step took 28.1 s and 1.0 GB with 1 run, 25.8 s and 1.9 GB with 2, 22.5 s and 2.8 GB
-  with 4, and 21.6 s and 4.2 GB with 8 (medians of 3; peak memory of all its processes),
+  step took 28.8 s and 1.0 GB with 1 run, 26.0 s and 1.9 GB with 2, 22.3 s and 2.8 GB
+  with 4, and 21.9 s and 4.2 GB with 8 (medians of 3; peak memory of all its processes),
   with the same results. If memory is short, lower `epimight_runs`; `epimight_runs: 1`
   runs one call at a time. It is set in the site file, so changing it means rerunning
   `check` and `cohort` before `epimight`; set it before the first run. On Windows the step

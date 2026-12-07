@@ -14,6 +14,7 @@ NOTES <- list(
   stratum_no_affected_relative = "no proband in this stratum with a %s relative affected by %s",
   stratum_no_case = "no case of %s among this stratum's probands with a %s relative affected by %s",
   sandwich_negative = "sandwich variance negative; interval unavailable",
+  rhh_sandwich_negative = "rhh sandwich variance negative; its interval unavailable",
   rg_absent = "rg needs both h2 and a shared age",
   rg_not_finite = "rg not finite at its read ages",
   not_pooled = "%d of %d strata did not enter the pool",
@@ -42,6 +43,10 @@ STOP_MESSAGES <- c(
 )
 ESTIMATE_RENAME <- c(se = "se_native", sandwich_se = "se_sandwich", sandwich_l95 = "l95_sandwich",
                      sandwich_u95 = "u95_sandwich")
+# rhh's SEs and interval on rg rows, named as the rg ones are; its native interval is dropped
+# as rg's is.
+RHH_RENAME <- c(rhh_se = "rhh_se_native", rhh_sandwich_se = "rhh_se_sandwich",
+                rhh_sandwich_l95 = "rhh_l95_sandwich", rhh_sandwich_u95 = "rhh_u95_sandwich")
 CIF_RENAME <- c(se = "se_native", l95 = "l95_native", u95 = "u95_native")
 
 h2_columns <- function(stratify) {
@@ -52,7 +57,8 @@ h2_columns <- function(stratify) {
 rg_columns <- function(stratify) {
   c("analysis_id", "relationship", "relatedness", "index_trait", "relatives_trait", "level",
     stratify, "age_min", "age_max", "n_strata", "rg", "se_sandwich", "l95_sandwich",
-    "u95_sandwich", "se_native", "rhh", "h2_index_at_age", "h2_relatives_at_age", "note")
+    "u95_sandwich", "se_native", "rhh", "rhh_se_sandwich", "rhh_l95_sandwich",
+    "rhh_u95_sandwich", "rhh_se_native", "h2_index_at_age", "h2_relatives_at_age", "note")
 }
 cif_columns <- function(stratify) {
   c("analysis_id", "cohort", "relationship", "index_trait", "relatives_trait", stratify, "age",
@@ -329,6 +335,10 @@ join_notes <- function(...) {
 }
 
 sandwich_missing <- function(d) d$present & !is.finite(d$se_sandwich)
+# A finite rhh whose sandwich SE is not: its variance came out negative.
+rhh_sandwich_missing <- function(d) {
+  is.finite(d$rhh) & !is.finite(d$rhh_se_sandwich %||% rep(NA_real_, nrow(d)))
+}
 
 missing_rows <- function(expected, note) {
   copy(expected)[, `:=`(level = "stratum", n_strata = 0L, note = note)]
@@ -337,6 +347,7 @@ missing_rows <- function(expected, note) {
 pooled_values <- function(d, estimate, expected) {
   d <- copy(d)
   setnames(d, names(ESTIMATE_RENAME), ESTIMATE_RENAME, skip_absent = TRUE)
+  setnames(d, names(RHH_RENAME), RHH_RENAME, skip_absent = TRUE)
   missing <- expected - d$n_strata
   d[, note := join_notes(
     if (missing > 0) sprintf(NOTES$not_pooled, missing, expected) else NA_character_,
@@ -407,6 +418,7 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
   } else {
     rg <- copy(results[[id]])
     setnames(rg, names(ESTIMATE_RENAME), ESTIMATE_RENAME)
+    setnames(rg, names(RHH_RENAME), RHH_RENAME, skip_absent = TRUE)
     rg[, present := TRUE]
     h2_at <- rg_ages_of(ages, i, j, rel)[, c(stratify, "h2_index_at_age", "h2_relatives_at_age"),
                                          with = FALSE]
@@ -420,7 +432,9 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
     strata[, note := join_notes(ifelse(!present & is.na(h2_index_at_age), NOTES$rg_absent, NA),
                                 ifelse(!present & !is.na(h2_index_at_age), NOTES$rg_not_finite,
                                        NA),
-                                ifelse(sandwich_missing(strata), NOTES$sandwich_negative, NA))]
+                                ifelse(sandwich_missing(strata), NOTES$sandwich_negative, NA),
+                                ifelse(rhh_sandwich_missing(strata),
+                                       NOTES$rhh_sandwich_negative, NA))]
   }
   pooled_id <- job_id("rg_pooled", i, j, rel)
   pooled <- if (!is.null(notes[[pooled_id]])) {
@@ -428,8 +442,10 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
   } else {
     entered <- strata[is.finite(rg) & is.finite(se_native)]
     d <- copy(results[[pooled_id]])[, n_strata := nrow(entered)]
-    pooled_values(d, "rg", nrow(expected))[, `:=`(age_min = min(entered$age_min),
-                                                  age_max = max(entered$age_max))]
+    d <- pooled_values(d, "rg", nrow(expected))[, `:=`(age_min = min(entered$age_min),
+                                                       age_max = max(entered$age_max))]
+    d[, note := join_notes(note, ifelse(rhh_sandwich_missing(d), NOTES$rhh_sandwich_negative,
+                                        NA))]
   }
   pooled[, level := "pooled"]
   columns <- rg_columns(stratify)

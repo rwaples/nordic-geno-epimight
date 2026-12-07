@@ -194,8 +194,10 @@ run_epimight <- function(study_path, out, dir) {
   cohort <- read_cohort(file.path(step_dir(out, "cohort"), "cohort.tsv"), study$stratify)
   pedigree <- inputs$pedigree[, .(person_id = id, mother_id = mother, father_id = father)]
   started <- proc.time()[["elapsed"]]
+  # rhh_sandwich: rg results also get rhh's pedigree-pair sandwich SE (rwaples/epimight#12).
   pipeline <- suppressWarnings(epimight::Pipeline$new(pool = cohort, pedigree = pedigree,
-                                                      max_degree = study$max_degree))
+                                                      max_degree = study$max_degree,
+                                                      rhh_sandwich = TRUE))
   jobs <- plan_jobs(inputs$analyses, study$stratify)
   split <- epimight_split(study)
   cat(sprintf("epimight: %d calls, %d at a time, %d thread(s) each\n", nrow(jobs), split$runs,

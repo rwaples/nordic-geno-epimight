@@ -302,3 +302,29 @@ test_that("a dead pooled-rg fork stops the run even when there is nothing to poo
   out <- classify_jobs(jobs, facts, results, "birth_year")
   expect_equal(out$findings$code, "epimight_error_unpredicted")
 })
+
+test_that("rg rows carry rhh's SEs and sandwich interval, noting a negative variance", {
+  results <- uneven_results()
+  rhh_cols <- function(se) {
+    list(rhh = 0.3, rhh_se = 0.05, rhh_l95 = 0.2, rhh_u95 = 0.4, rhh_sandwich_se = se,
+         rhh_sandwich_l95 = 0.25, rhh_sandwich_u95 = 0.35)
+  }
+  results[["rg|t1|t2|FS"]] <- data.table(birth_year = "1950", age_kc = 83, age_kf = 90,
+                                         age_h2_t1 = 85, age_h2_t2 = 87, rg = 0.8, se = 0.1,
+                                         sandwich_se = 0.1, sandwich_l95 = 0.6,
+                                         sandwich_u95 = 1, as.data.table(rhh_cols(0.06)))
+  results[["rg_pooled|t1|t2|FS"]] <- data.table(rg = 0.8, se = 0.1, sandwich_se = 0.1,
+                                                sandwich_l95 = 0.6, sandwich_u95 = 1,
+                                                as.data.table(rhh_cols(NaN)))
+  analysis <- data.table(analysis_id = "b", analysis = "rg", trait = "t1", relatives_trait = "t2",
+                         relationship = "FS")
+  facts <- list(strata = data.table(trait = "t1", birth_year = "1950"))
+  ages <- list(`rg|t1|t2|FS` = rg_ages(results, "t1", "t2", "FS", "birth_year"))
+  block <- rg_block(analysis, facts, results, list(), "birth_year", ages)
+  expect_equal(names(block), rg_columns("birth_year"))
+  expect_equal(block$rhh_se_native, c(0.05, 0.05))
+  expect_equal(block$rhh_se_sandwich, c(0.06, NaN))
+  expect_equal(block$rhh_l95_sandwich, c(0.25, 0.25))
+  expect_true(is.na(block[level == "stratum", note]))
+  expect_equal(block[level == "pooled", note], NOTES$rhh_sandwich_negative)
+})
