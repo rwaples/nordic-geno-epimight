@@ -6,4 +6,5 @@ data_folder: /path/to/trait/files     # one trait file per trait in the plan
 pedigree_path: /path/to/pedigree.tsv  # the pedigree; it need not be in data_folder
 study_end: 2023-12-31                 # end of follow-up: DK 2023-12-31, SE 2024-12-31, NO 2021-12-31
 threads: 4                            # optional, default 1
+# epimight_runs: 4                     # optional: EPIMIGHT calls at once, at most threads
 # multiple_birth_column: multiple_birth_id  # optional: the pedigree's multiple-birth id

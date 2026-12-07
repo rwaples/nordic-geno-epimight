@@ -92,8 +92,7 @@ first that fails. You can also run one step at a time:
 
 **Time and memory.** The kit has not been timed on a full register yet. The toy site
 (4,500 people, 2 traits, 12 analyses, 38 EPIMIGHT calls) takes about 40 seconds and 0.5 GB
-with `threads: 2`. EPIMIGHT runs its calls one after another, about three per analysis plus
-one per trait: about 1,630 for the initial plan's 537 analyses and 3,270 for the complete one's
+with `threads: 2`. EPIMIGHT makes about three calls per analysis plus one per trait: about 1,630 for the initial plan's 537 analyses and 3,270 for the complete one's
 1,083. To measure your site:
 
 - Run `check` and `cohort` on their own first. They read every input and build the
@@ -103,6 +102,14 @@ one per trait: about 1,630 for the initial plan's 537 analyses and 3,270 for the
   and sets how many processes EPIMIGHT forks for a CIF over strata. Each of those holds
   its own share of the data, so peak memory grows with `threads`. Don't set it above the
   cores you were given.
+- `epimight_runs` (default 4) sets how many EPIMIGHT calls the epimight step runs at once,
+  at most `threads`; each gets `threads` divided by the runs. The step prints the split.
+  Each run is a separate process with its own working copy of a call's data. On a 50-fold
+  copy of the toy (375,000 people in the pedigree, 225,000 with trait rows) with
+  `threads: 8`, the calls took 21 s and 0.9 GB with 1 run, 17 s and 2.7 GB with 4 runs,
+  and 16 s and 4.6 GB with 8; 2 runs were slower than 1. If memory is short, lower
+  `epimight_runs` before `threads`; `epimight_runs: 1` runs one call at a time. On
+  Windows the step always runs one call at a time.
 - Put `/usr/bin/time -v` in front of a command to see its peak memory ("Maximum resident
   set size").
 

@@ -63,6 +63,79 @@ plan_jobs <- function(analyses, stratify) {
   unique(rbindlist(c(population, same_trait, cross)), by = "job")
 }
 
+# The stages of the step's calls: each reads the cache the stages before it filled (the CIF
+# curves; the h2s), so the calls of one stage can run at once. CACHE_TYPES is the cache each
+# call fills, under its own arguments.
+STAGES <- c(cif = 1L, h2 = 2L, h2_pooled = 2L, rg = 3L, rg_pooled = 3L)
+CACHE_TYPES <- c(cif = "cif", h2 = "h2", h2_pooled = "h2_pooled", rg = "rg", rg_pooled = "rg")
+
+# How the epimight step splits the site's threads: `epimight_runs` calls at once, at most
+# `threads`, each with `threads %/% runs` threads for its own pools. Each run is a fork that
+# holds its own working copy of a call's data, so memory grows with runs. Windows can't fork,
+# so it runs one call at a time.
+epimight_split <- function(study, windows = .Platform$OS.type == "windows") {
+  threads <- study$threads %||% 1L
+  runs <- if (windows) 1L else min(study$epimight_runs %||% 4L, threads)
+  list(runs = runs, threads = max(1L, threads %/% runs))
+}
+
+report_job <- function(job, o) {
+  cat(sprintf("  %-50s %-5s %6.1fs%s\n", job$job, o$status, o$seconds,
+              if (is.na(o$error)) "" else paste0("  ", o$error)))
+}
+
+# Every call's outcome, in `jobs` order: one stage at a time, its calls `runs` at once. A
+# forked call's cache entry is added to the parent's pipeline, so the next stage's forks
+# read it as a serial run would; the results are the same as a serial run's.
+run_jobs <- function(pipeline, jobs, runs) {
+  ran <- vector("list", nrow(jobs))
+  stage <- STAGES[jobs$kind]
+  for (s in sort(unique(stage))) {
+    idx <- which(stage == s)
+    if (runs > 1 && length(idx) > 1) {
+      # get_tte builds the pool's row index on its first call (rwaples/epimight#14). Run in
+      # the parent before the first forks, it is built once and shared instead of per fork.
+      if (s == min(stage)) {
+        ran[idx[1]] <- list(run_job(pipeline, jobs[idx[1]]))
+        report_job(jobs[idx[1]], ran[[idx[1]]])
+        idx <- idx[-1]
+      }
+      ran[idx] <- forked_jobs(pipeline, jobs, idx, runs)
+      for (i in idx) report_job(jobs[i], ran[[i]])
+    } else {
+      for (i in idx) {
+        ran[[i]] <- run_job(pipeline, jobs[i])
+        report_job(jobs[i], ran[[i]])
+      }
+    }
+  }
+  ran
+}
+
+# The calls `idx` forked `runs` at a time; each returns its outcome and its cache entry, which
+# is added here. A fork that died (killed for memory, say) is an error the tables step stops on.
+forked_jobs <- function(pipeline, jobs, idx, runs) {
+  got <- parallel::mclapply(idx, function(i) {
+    o <- run_job(pipeline, jobs[i])
+    type <- CACHE_TYPES[[jobs$kind[i]]]
+    o$cache <- if (o$status == "ok") pipeline$get_results(type, jobs$args[[i]])
+    o
+  }, mc.cores = runs, mc.preschedule = FALSE)
+  lapply(seq_along(idx), function(k) {
+    o <- got[[k]]
+    if (!is.list(o) || is.null(o$status)) {
+      why <- if (inherits(o, "try-error")) trimws(as.character(o)) else "no result returned"
+      return(list(status = "error", error = paste("the forked run of this call failed:", why),
+                  result = NULL, sandwich = NULL, seconds = NA_real_, warnings = ""))
+    }
+    if (!is.null(o$cache)) {
+      pipeline$add_results(CACHE_TYPES[[jobs$kind[idx[k]]]], o$cache, jobs$args[[idx[k]]])
+    }
+    o$cache <- NULL
+    o
+  })
+}
+
 run_job <- function(pipeline, job) {
   started <- proc.time()[["elapsed"]]
   warnings <- character()
@@ -103,13 +176,10 @@ run_epimight <- function(study_path, out, dir) {
   pipeline <- suppressWarnings(epimight::Pipeline$new(pool = cohort, pedigree = pedigree,
                                                       max_degree = study$max_degree))
   jobs <- plan_jobs(inputs$analyses, study$stratify)
-  ran <- lapply(seq_len(nrow(jobs)), function(i) {
-    job <- jobs[i]
-    o <- run_job(pipeline, job)
-    cat(sprintf("  %-50s %-5s %6.1fs%s\n", job$job, o$status, o$seconds,
-                if (is.na(o$error)) "" else paste0("  ", o$error)))
-    o
-  })
+  split <- epimight_split(study)
+  cat(sprintf("epimight: %d calls, %d at a time, %d thread(s) each\n", nrow(jobs), split$runs,
+              split$threads))
+  ran <- run_jobs(pipeline, jobs, split$runs)
   results <- stats::setNames(lapply(ran, `[[`, "result"), jobs$job)
   jobs[, `:=`(status = vapply(ran, `[[`, "", "status"),
               error = vapply(ran, `[[`, "", "error"),
@@ -118,7 +188,7 @@ run_epimight <- function(study_path, out, dir) {
               sandwich_batch_size = vapply(ran, function(o) o$sandwich$batch_size %||% NA_real_, 0),
               sandwich_passes = vapply(ran, function(o) o$sandwich$passes %||% NA_real_, 0))]
   saveRDS(list(jobs = jobs, results = results,
-               wall_seconds = proc.time()[["elapsed"]] - started,
+               wall_seconds = proc.time()[["elapsed"]] - started, split = split,
                installed = installed_sources(), r_version = R.version.string),
           file.path(dir, "results.rds"))
   fwrite(jobs[, !"args"], file.path(dir, "jobs.tsv"), sep = "\t", na = "NA")

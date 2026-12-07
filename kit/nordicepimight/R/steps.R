@@ -134,14 +134,19 @@ main <- function(command, args = commandArgs(trailingOnly = TRUE)) {
   run_step(command, step_functions()[[command]], args)
 }
 
-# pixi run study SITE.yaml OUT/: every step in order, stopping at the first that fails.
+# pixi run study SITE.yaml OUT/: every step in order, stopping at the first that fails. Each
+# step runs in its own R process, as `pixi run <step>` does: pedigreegraph fixes its thread
+# pool for the life of a process, and the epimight step gives each of its runs a share.
 run_study <- function(args = commandArgs(trailingOnly = TRUE)) {
   if (length(args) != 2) {
     stop(sprintf("usage: %s study SITE.yaml OUT/", kit_command()), call. = FALSE)
   }
   for (step in STEPS) {
     cat(sprintf("== %s\n", step))
-    run_step(step, step_functions()[[step]], args)
+    status <- system2(file.path(R.home("bin"), "Rscript"),
+                      c("-e", shQuote(sprintf("nordicepimight::main(\"%s\")", step)),
+                        shQuote(args)))
+    if (status != 0) quit(status = 1, save = "no")
   }
   invisible(TRUE)
 }
@@ -161,12 +166,14 @@ stop_if_kit_changed <- function(out, now = kit_source()) {
 
 # The site's `threads`, for every pool a step can start: data.table's OpenMP threads,
 # pedigreegraph's rayon pool, and the forks of EPIMIGHT's mclapply, whose default is 2
-# (Windows' mclapply ignores the option and runs serially). OpenBLAS reads
+# (Windows' mclapply ignores the option and runs serially). The epimight step splits them
+# among its runs (epimight_split), each run's pools taking its share. OpenBLAS reads
 # OPENBLAS_NUM_THREADS at startup, so pixi.toml and the image's command set it. read_study
-# gives the default, 1, for an invalid value (check reports it) and no study for a site file
-# it can't read.
-use_threads <- function(study_path) {
-  n <- tryCatch(read_study(study_path)$study$threads, error = function(e) NULL) %||% 1L
+# gives the defaults for an invalid value (check reports it) and no study for a site file it
+# can't read.
+use_threads <- function(study_path, step = NULL) {
+  study <- tryCatch(read_study(study_path)$study, error = function(e) NULL)
+  n <- if (identical(step, "epimight")) epimight_split(study)$threads else study$threads %||% 1L
   data.table::setDTthreads(n)
   pedigreegraph::configure_threads(n)
   options(mc.cores = n)
@@ -200,7 +207,7 @@ run_step <- function(step, fun, args = commandArgs(trailingOnly = TRUE)) {
     }
     stop_if_kit_changed(out)
   }
-  use_threads(study_path)
+  use_threads(study_path, step)
   dir <- begin_step(out, step)
   ok <- fun(study_path, out, dir)
   if (isTRUE(ok)) {
