@@ -90,10 +90,16 @@ test_that("relatives come from the file, or from the probands with filter_relati
   expect_equal(windowed$relative_status, c(1L, 0L))
 })
 
+# A person's relatives of one relationship, by id, from relative_pairs' pedigree rows.
+relatives_of <- function(pairs, ids, person, rel) {
+  p <- pairs[[rel]]
+  sort(ids[p$relative[p$person == match(person, ids)]])
+}
+
 test_that("vertical relationships count only the person's elders", {
   p <- fixture_spec()$pedigree[, multiple_birth_set := NA_character_]
   pairs <- relative_pairs(p, c("PO", "Av", "1G", "FS", "1C"))
-  of <- function(person, rel) sort(pairs[person_id == person & relationship == rel, relative_id])
+  of <- function(person, rel) relatives_of(pairs, p$id, person, rel)
   expect_equal(of("c1", "PO"), c("p1", "p2"))
   expect_equal(of("p1", "PO"), c("gp1", "gp2"))
   expect_equal(of("c1", "Av"), "p3")
@@ -109,7 +115,7 @@ test_that("same-sex members of one multiple-birth set are not each other's FS", 
   # Triplets c1 (M), c2 (F), c3 (M); twins c4 (F), c5 (M); c6 (F) a single birth.
   p <- fixture_spec()$pedigree[, multiple_birth_set := c(rep(NA, 6), "1", "1", "1", "2", "2", NA)]
   pairs <- relative_pairs(p, c("FS", "1C"))
-  of <- function(person, rel) sort(pairs[person_id == person & relationship == rel, relative_id])
+  of <- function(person, rel) relatives_of(pairs, p$id, person, rel)
   expect_equal(of("c1", "FS"), "c2")
   expect_equal(of("c2", "FS"), c("c1", "c3"))
   expect_equal(of("c4", "FS"), c("c5", "c6"))
@@ -122,7 +128,7 @@ test_that("a multiple-birth pair with an unknown sex is not FS", {
   p <- fixture_spec()$pedigree[, multiple_birth_set := c(rep(NA, 9), "2", "2", NA)]
   p[id == "c5", sex := 0]
   pairs <- relative_pairs(p, "FS")
-  expect_equal(sort(pairs[person_id == "c4", relative_id]), "c6")
+  expect_equal(relatives_of(pairs, p$id, "c4", "FS"), "c6")
 })
 
 test_that("pedsum finds a twin pair and a triplet set, and the cohort keeps them as probands", {
@@ -179,10 +185,12 @@ test_that("people with no trait-file row still link relatives (#1)", {
   expect_equal(of("1C")$relatives_n_trait, rep(1L, 6))
   # The aunts, uncles and grandparents are found but have no row, so none count.
   pairs <- relative_pairs(inputs$pedigree, c("Av", "1G"))
-  expect_setequal(pairs[person_id == "c1", relative_id], c("p3", "gp1", "gp2"))
+  ids <- inputs$pedigree$id
+  expect_setequal(c(relatives_of(pairs, ids, "c1", "Av"), relatives_of(pairs, ids, "c1", "1G")),
+                  c("p3", "gp1", "gp2"))
   expect_equal(of("Av")$relatives_n, rep(0L, 6))
   expect_equal(of("1G")$relatives_n, rep(0L, 6))
-  # relatives_coverage says so: each relationship's pairs and the relatives without a row.
+  # The coverage says so: each relationship's pairs and the relatives without a row.
   coverage <- build_cohort(inputs)$coverage[trait == "t1"]
   expect_equal(coverage$relationship, c("1C", "1G", "Av"))
   expect_equal(coverage$relative_birth_decade, c(1950L, 1900L, 1920L))
@@ -203,4 +211,34 @@ test_that("a trait with no probands left stops the cohort step", {
   dir <- begin_step(out, "cohort")
   expect_output(expect_false(run_cohort(path, out, dir)), "trait_no_probands")
   expect_equal(fread(file.path(dir, "findings.tsv"))$code, "trait_no_probands")
+  expect_false(file.exists(file.path(dir, "cohort.tsv")))
+})
+
+test_that("the cohort step writes the table part by part, as one sorted table", {
+  # Listed out of order, so the parts must come sorted by trait and relationship.
+  path <- write_fixture(function(s) {
+    s$analyses <- data.table(analysis_id = c("h2_t2_PO", "h2_t1_FS", "rg_t1_t2_FS"),
+                             analysis = c("h2", "h2", "rg"), trait = c("t2", "t1", "t1"),
+                             relatives_trait = c("t2", "t1", "t2"),
+                             relationship = c("PO", "FS", "FS"))
+    s
+  })
+  out <- tempfile("out")
+  dir <- begin_step(out, "check")
+  capture.output(checked <- run_check(path, out, dir))
+  expect_true(checked)
+  finish_step(out, "check")
+  dir <- begin_step(out, "cohort")
+  expect_output(expect_true(run_cohort(path, out, dir)),
+                "cohort: 24 rows, 2 traits x 2 relationships")
+  cohort <- build_cohort(readRDS(file.path(step_dir(out, "check"), "inputs.rds")))$cohort
+  expect_equal(cohort, setorderv(copy(cohort), c("trait", "relatives_kind", "person_id")))
+  lines_of <- function(d, ...) {
+    f <- tempfile(fileext = ".tsv")
+    fwrite(d, f, sep = "\t", na = "NA", ...)
+    readLines(f)
+  }
+  expect_equal(readLines(file.path(dir, "cohort.tsv")), lines_of(cohort, quote = FALSE))
+  expect_equal(readLines(file.path(dir, "cohort_summary.tsv")),
+               lines_of(cohort_summary(cohort, "birth_year")))
 })

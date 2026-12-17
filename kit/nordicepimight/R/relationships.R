@@ -21,8 +21,9 @@ relationship_degree <- function(relationship) {
   vapply(codes, function(c) if (is.null(c)) NA_real_ else max(degree[c]), numeric(1))
 }
 
-# Each person's relatives for the given relationships, from the validated pedigree (its
-# ids are text): data.table(person_id, relative_id, relationship). A directional
+# Each person's relatives for the given relationships, from the validated pedigree, as
+# pedigree rows: a list named by relationship of data.table(person, relative), whole
+# numbers, which keep a register's pairs far smaller than its text ids would. A directional
 # relationship lists only the person's elders (the pair's second member); the others list
 # every pair both ways. Two members of one multiple-birth set are not FS unless their
 # known sexes differ (SAP 4.1): a boy-girl pair is fraternal, a same-sex pair or one with
@@ -36,7 +37,7 @@ relative_pairs <- function(pedigree, relationships) {
   ))
   wanted <- RELATIONSHIPS[relationship %in% relationships]
   pairs <- as.data.table(pedigreegraph::relationship_pairs(
-    graph, categories = unique(unlist(wanted$pair_codes)), progress = FALSE
+    graph, categories = unique(unlist(wanted$pair_codes)), ids = FALSE, progress = FALSE
   ))
   pairs[, code := as.character(code)]
   birth_set <- pedigree$multiple_birth_set
@@ -46,17 +47,16 @@ relative_pairs <- function(pedigree, relationships) {
   }
   sex <- as.character(pedigree$sex)
   known <- sex %chin% c("1", "2")
-  pairs <- pairs[!(code == "FS" & fcoalesce(birth_set[first_id] == birth_set[second_id], FALSE) &
-                     !(known[first_id] & known[second_id] & sex[first_id] != sex[second_id]))]
-  out <- rbindlist(lapply(seq_len(nrow(wanted)), function(i) {
+  pairs <- pairs[!(code == "FS" & fcoalesce(birth_set[first] == birth_set[second], FALSE) &
+                     !(known[first] & known[second] & sex[first] != sex[second]))]
+  out <- lapply(seq_len(nrow(wanted)), function(i) {
     p <- pairs[code %in% wanted$pair_codes[[i]]]
     both <- if (wanted$directional[i]) {
-      p[, .(person = first_id, relative = second_id)]
+      p[, .(person = first, relative = second)]
     } else {
-      rbind(p[, .(person = first_id, relative = second_id)],
-            p[, .(person = second_id, relative = first_id)])
+      rbind(p[, .(person = first, relative = second)], p[, .(person = second, relative = first)])
     }
-    unique(both[person != relative])[, relationship := wanted$relationship[i]]
-  }))
-  out[, .(person_id = ids[person], relative_id = ids[relative], relationship)]
+    unique(both[person != relative])
+  })
+  stats::setNames(out, wanted$relationship)
 }

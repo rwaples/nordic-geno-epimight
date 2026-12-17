@@ -19,66 +19,90 @@ relatives_window <- function(traits, relationships, windows) {
   grid[, .(trait, relationship, w)]
 }
 
-# Per trait, each relationship's pairs whose person has a row in the trait's file, by the
-# relative's birth decade: how many there are and how many of the relatives have no row in
-# that file, so never count for the trait (#1).
-relatives_coverage <- function(pairs, traits, trait_data, pedigree) {
-  pairs <- copy(pairs)
-  pairs[, born := data.table::year(pedigree$birth_date[chmatch(relative_id, pedigree$id)])]
-  rbindlist(lapply(seq_len(nrow(traits)), function(i) {
-    ids <- trait_data[[traits$file_path[i]]]$id
-    p <- pairs[person_id %chin% ids]
-    p[, .(trait = traits$trait[i], pairs = .N,
-          relative_no_trait_row = sum(!(relative_id %chin% ids))),
-      keyby = .(relationship, relative_birth_decade = born %/% 10L * 10L)]
-  }))[, c("trait", "relationship", "relative_birth_decade", "pairs", "relative_no_trait_row"),
-      with = FALSE]
+# Per pedigree row, how many of its relatives in `p` (one relationship's pairs, as
+# relative_pairs gives them) have a status, and how many have status 1. `status` holds each
+# pedigree row's status, NA for none. Returns list(all, affected).
+relative_counts <- function(p, status) {
+  s <- status[p$relative]
+  counted <- !is.na(s)
+  n <- length(status)
+  list(all = tabulate(p$person[counted], n), affected = tabulate(p$person[counted & s == 1L], n))
 }
 
-build_cohort <- function(inputs) {
+# For one trait and relationship, the pairs in `p` whose person has a row in the trait's
+# file (`has_row`, per pedigree row), by the relative's birth decade (`decade`, per
+# pedigree row): how many there are and how many of the relatives have no row in that file,
+# so never count for the trait (#1).
+pair_coverage <- function(p, has_row, decade, relationship) {
+  from <- has_row[p$person]
+  d <- data.table(relationship = relationship, relative_birth_decade = decade[p$relative[from]],
+                  missing = !has_row[p$relative[from]])
+  d[, .(pairs = .N, relative_no_trait_row = sum(missing)),
+    keyby = .(relationship, relative_birth_decade)]
+}
+
+# Calls `each(part)` with the cohort table one part at a time, each part one trait and
+# relationship, so the whole table, the probands times the traits times the relationships,
+# is never in memory. Parts come in the table's order: by trait, relationship and
+# person_id, each sorted as data.table sorts text (C locale). People are counted by their
+# pedigree row. Returns list(rules_log, coverage).
+cohort_parts <- function(inputs, each) {
   study <- inputs$study
   used <- unique(c(inputs$analyses$trait, inputs$analyses$relatives_trait))
   traits <- inputs$traits[trait %in% used]
-  relationships <- unique(inputs$analyses$relationship)
+  relationships <- sort(unique(inputs$analyses$relationship), method = "radix")
   pedigree <- inputs$pedigree
+  n <- nrow(pedigree)
   pairs <- relative_pairs(pedigree, relationships)
   windows <- relatives_window(traits, relationships, inputs$relative_windows)
+  decade <- data.table::year(pedigree$birth_date) %/% 10L * 10L
+  # A trait file's rows with each person's pedigree row and birth date.
   rows_of <- function(file) {
-    d <- copy(inputs$trait_data[[file]])
-    d[, birth_date := pedigree$birth_date[chmatch(id, pedigree$id)]]
+    d <- inputs$trait_data[[file]][, .(id, status, age)]
+    d[, ped_row := chmatch(id, pedigree$id)]
+    d[, birth_date := pedigree$birth_date[ped_row]]
   }
 
-  built <- lapply(seq_len(nrow(traits)), function(i) {
+  logs <- list()
+  coverage <- list()
+  for (i in order(traits$trait, method = "radix")) {
     def <- traits[i]
     rows <- rows_of(def$file_path)
     onsets <- if (def$exclude_trait2 != "none") {
       rows_of(inputs$traits[trait == def$trait2, file_path])[status == 1L]
     }
     ruled <- apply_rules(rows, def, onsets, study$study_end)
-    probands <- ruled$probands
-    tables <- lapply(relationships, function(rel) {
+    probands <- setorderv(ruled$probands, "id")
+    has_row <- logical(n)
+    has_row[rows$ped_row] <- TRUE
+    covered <- list()
+    for (rel in relationships) {
       w <- windows[trait == def$trait & relationship == rel, w]
       relatives <- relatives_status(rows, probands, def, w, study$study_end)
-      counted <- relatives[pairs[relationship == rel], on = "relative_id", nomatch = NULL]
-      counts <- counted[, .(relatives_n = .N, relatives_n_trait = sum(relative_status == 1L)),
-                        by = person_id]
-      out <- probands[, .(person_id = id, trait = def$trait, trait_status = status,
-                          trait_age = as.integer(floor(age)), relatives_kind = rel)]
-      out[counts, `:=`(relatives_n = i.relatives_n, relatives_n_trait = i.relatives_n_trait),
-          on = "person_id"]
-      out[is.na(relatives_n), `:=`(relatives_n = 0L, relatives_n_trait = 0L)]
-      out
-    })
-    list(table = rbindlist(tables), log = ruled$log[, trait := def$trait])
-  })
-  cohort <- rbindlist(lapply(built, `[[`, "table"))
-  at <- chmatch(cohort$person_id, pedigree$id)
-  for (s in study$stratify) set(cohort, j = s, value = pedigree[[s]][at])
-  setcolorder(cohort, c(COHORT_COLUMNS, study$stratify))
-  setorderv(cohort, c("trait", "relatives_kind", "person_id"))
-  rules_log <- rbindlist(lapply(built, `[[`, "log"))
-  list(cohort = cohort[], rules_log = rules_log,
-       coverage = relatives_coverage(pairs, traits, inputs$trait_data, pedigree))
+      relative_status <- rep(NA_integer_, n)
+      relative_status[chmatch(relatives$relative_id, pedigree$id)] <- relatives$relative_status
+      counts <- relative_counts(pairs[[rel]], relative_status)
+      part <- probands[, .(person_id = id, trait = def$trait, trait_status = status,
+                           trait_age = as.integer(floor(age)), relatives_kind = rel,
+                           relatives_n = counts$all[ped_row],
+                           relatives_n_trait = counts$affected[ped_row])]
+      for (s in study$stratify) set(part, j = s, value = pedigree[[s]][probands$ped_row])
+      each(setcolorder(part, c(COHORT_COLUMNS, study$stratify)))
+      covered[[rel]] <- pair_coverage(pairs[[rel]], has_row, decade, rel)
+    }
+    coverage[[def$trait]] <- rbindlist(covered)[, trait := def$trait]
+    logs[[def$trait]] <- ruled$log[, trait := def$trait]
+  }
+  list(rules_log = rbindlist(logs[traits$trait]),
+       coverage = setcolorder(rbindlist(coverage[traits$trait]), "trait"))
+}
+
+# The whole cohort table in memory, for the tests and the self-test: list(cohort, rules_log,
+# coverage). The cohort step writes the parts as they come instead (run_cohort).
+build_cohort <- function(inputs) {
+  parts <- list()
+  built <- cohort_parts(inputs, function(part) parts[[length(parts) + 1L]] <<- part)
+  c(list(cohort = rbindlist(parts)), built)
 }
 
 # One row per trait, relationship and stratum: probands, their outcomes, and their
@@ -97,25 +121,30 @@ cohort_summary <- function(cohort, stratify) {
 
 run_cohort <- function(study_path, out, dir) {
   inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
-  built <- build_cohort(inputs)
-  cohort <- built$cohort
+  stratify <- inputs$study$stratify
+  path <- file.path(dir, "cohort.tsv")
+  summaries <- list()
+  built <- cohort_parts(inputs, function(part) {
+    fwrite(part, path, sep = "\t", na = "NA", quote = FALSE, append = length(summaries) > 0)
+    summaries[[length(summaries) + 1L]] <<- cohort_summary(part, stratify)
+  })
+  summary <- rbindlist(summaries)
   empty <- setdiff(unique(c(inputs$analyses$trait, inputs$analyses$relatives_trait)),
-                   unique(cohort$trait))
+                   unique(summary$trait))
   fwrite(built$rules_log, file.path(dir, "rules.tsv"), sep = "\t")
   fwrite(built$coverage, file.path(dir, "relatives_coverage.tsv"), sep = "\t", na = "NA",
          quote = FALSE)
   if (length(empty) > 0) {
+    unlink(path)
     findings <- finding("trait_no_probands", "no probands are left after the trait's rules",
                         examples = empty, count = length(empty))
     write_findings(findings, file.path(dir, "findings.tsv"))
     cat(paste0("  ", format_findings(findings), "\n"), sep = "")
     return(FALSE)
   }
-  fwrite(cohort, file.path(dir, "cohort.tsv"), sep = "\t", na = "NA", quote = FALSE)
-  fwrite(cohort_summary(cohort, inputs$study$stratify), file.path(dir, "cohort_summary.tsv"),
-         sep = "\t", na = "NA")
+  fwrite(summary, file.path(dir, "cohort_summary.tsv"), sep = "\t", na = "NA")
   cat(sprintf("cohort: %d rows, %d traits x %d relationships; rules changed %d people\n",
-              nrow(cohort), uniqueN(cohort$trait), uniqueN(cohort$relatives_kind),
+              sum(summary$probands), uniqueN(summary$trait), uniqueN(summary$relatives_kind),
               sum(built$rules_log$people)))
   lost <- built$coverage[, .(pairs = sum(pairs), lost = sum(relative_no_trait_row)),
                          by = relationship]
