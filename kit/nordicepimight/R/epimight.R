@@ -70,6 +70,7 @@ plan_jobs <- function(analyses, stratify) {
 STAGES <- c(cif = 1L, h2 = 2L, h2_pooled = 3L, rg = 3L, rg_pooled = 4L)
 CACHE_TYPES <- c(cif = "cif", h2 = "h2", h2_pooled = "h2_pooled", rg = "rg", rg_pooled = "rg")
 FORK_FAILED <- "the forked run of this call failed"
+WORKER_FAILED <- "a parallel worker of this call failed or was killed, and part of its result lost"
 
 # How the epimight step splits the site's threads: `epimight_runs` calls at once, at most
 # `threads`, each a fork with `threads %/% runs` threads for pedigreegraph's pool and
@@ -144,7 +145,8 @@ forked_jobs <- function(pipeline, jobs, idx, split) {
     o <- got[[k]]
     job <- jobs[idx[k]]
     if (!is.list(o) || is.null(o$status)) {
-      why <- if (inherits(o, "try-error")) trimws(as.character(o)) else "no result returned"
+      why <- if (inherits(o, "try-error")) trimws(as.character(o)) else
+        "no result returned (most likely killed for lack of memory)"
       o <- list(status = "error", error = paste0(FORK_FAILED, ": ", why), result = NULL,
                 sandwich = NULL, seconds = NA_real_, warnings = "")
       report_job(job, o)
@@ -157,6 +159,17 @@ forked_jobs <- function(pipeline, jobs, idx, split) {
   })
 }
 
+# Whether warning `w` came from mclapply, which warns, and goes on, when a worker returned no
+# result (killed, most often for lack of memory) or an error. Read from the call, as the
+# message is translated.
+from_mclapply <- function(w) {
+  call <- conditionCall(w)
+  is.call(call) && sub("^parallel:::?", "", deparse(call[[1]])[1]) == "mclapply"
+}
+
+# A call's outcome. A warning from mclapply fails it: EPIMIGHT's stratified CIF binds what its
+# workers return (CumulativeIncidenceAnalysis-class.R:258-260), so a lost worker's strata would
+# be missing from an "ok" result.
 run_job <- function(pipeline, job) {
   started <- proc.time()[["elapsed"]]
   warnings <- character()
@@ -168,6 +181,7 @@ run_job <- function(pipeline, job) {
              sandwich = res$metadata$sandwich)
       },
       warning = function(w) {
+        if (from_mclapply(w)) stop(paste0(WORKER_FAILED, ": ", conditionMessage(w)), call. = FALSE)
         warnings <<- c(warnings, conditionMessage(w))
         invokeRestart("muffleWarning")
       }

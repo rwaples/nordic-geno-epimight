@@ -121,6 +121,25 @@ test_that("a forked call whose process dies is an error, not a missing result", 
   expect_equal(ran[[3]]$status, "ok")
 })
 
+test_that("a call whose parallel worker dies is an error, not a result short of its part", {
+  skip_on_os("windows")
+  # As EPIMIGHT's stratified CIF does (CumulativeIncidenceAnalysis-class.R:258-260): mclapply
+  # over the strata, then rbindlist, which drops the NULLs of a worker that died.
+  mclapply <- parallel::mclapply
+  strata <- function(key) {
+    got <- mclapply(1:4, function(i) {
+      if (i == 2) tools::pskill(Sys.getpid(), tools::SIGKILL)
+      data.table(stratum = i)
+    }, mc.cores = 2)
+    list(results = rbindlist(got))
+  }
+  job <- data.table(job = "cif a", kind = "cif", method = "run_cif", args = list(list(key = "a")))
+  o <- run_job(list(run_cif = strata), job)
+  expect_equal(o$status, "error")
+  expect_match(o$error, WORKER_FAILED, fixed = TRUE)
+  expect_null(o$result)
+})
+
 test_that("the real pipeline gives the same outcomes with 2 runs as with 1", {
   skip_on_os("windows")
   inputs <- check_fixture()$inputs

@@ -113,6 +113,10 @@ with `threads: 2`. EPIMIGHT makes about three calls per analysis plus one per tr
   runs one call at a time. It is set in the site file, so changing it means rerunning
   `check` and `cohort` before `epimight`; set it before the first run. On Windows the step
   always runs one call at a time.
+- A process killed for lack of memory fails its call: the step prints "the forked run of
+  this call failed" or "a parallel worker of this call failed or was killed", and the
+  `tables` step stops on it. Lower `epimight_runs` or `threads`, or ask for more memory,
+  and rerun from `check`.
 - Put `/usr/bin/time -v` in front of a command to see its peak memory ("Maximum resident
   set size").
 
