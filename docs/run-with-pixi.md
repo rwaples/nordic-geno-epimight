@@ -116,7 +116,8 @@ with `threads: 2`. EPIMIGHT makes about three calls per analysis plus one per tr
 - A process killed for lack of memory fails its call: the step prints "the forked run of
   this call failed" or "a parallel worker of this call failed or was killed", and the
   `tables` step stops on it. Lower `epimight_runs` or `threads`, or ask for more memory,
-  and rerun from `check`.
+  and rerun from `check`. A worker that stopped with an R error fails its call the same
+  way, but its message ends with that error, and the cause is not memory.
 - Put `/usr/bin/time -v` in front of a command to see its peak memory ("Maximum resident
   set size").
 

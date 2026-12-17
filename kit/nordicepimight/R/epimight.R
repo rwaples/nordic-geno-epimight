@@ -167,28 +167,36 @@ from_mclapply <- function(w) {
   is.call(call) && sub("^parallel:::?", "", deparse(call[[1]])[1]) == "mclapply"
 }
 
-# A call's outcome. A warning from mclapply fails it: up to f0d23aa, EPIMIGHT's stratified CIF
-# bound what its workers returned (CumulativeIncidenceAnalysis-class.R:258-260 there), so a
-# lost worker's strata were missing from an "ok" result. EPIMIGHT stops on that since ccd50bf,
-# but the warning comes first, so the error is still WORKER_FAILED, which the tables step reads.
+# A call's outcome. A warning from mclapply fails it, with WORKER_FAILED, which the tables step
+# reads, in front of its error: up to f0d23aa, EPIMIGHT's stratified CIF bound what its workers
+# returned (CumulativeIncidenceAnalysis-class.R:258-260 there), so a lost worker's strata were
+# missing from an "ok" result. Since ccd50bf EPIMIGHT stops on that, naming a failed worker's
+# error, so the call goes on to that stop, and is failed only if it does not come.
 run_job <- function(pipeline, job) {
   started <- proc.time()[["elapsed"]]
   warnings <- character()
+  lost <- NULL
   outcome <- tryCatch(
     withCallingHandlers(
       {
         res <- do.call(pipeline[[job$method]], job$args[[1]])
+        if (!is.null(lost)) stop(lost, call. = FALSE)
         list(status = "ok", error = NA_character_, result = as.data.table(res$results),
              sandwich = res$metadata$sandwich)
       },
       warning = function(w) {
-        if (from_mclapply(w)) stop(paste0(WORKER_FAILED, ": ", conditionMessage(w)), call. = FALSE)
-        warnings <<- c(warnings, conditionMessage(w))
+        if (from_mclapply(w)) {
+          lost <<- conditionMessage(w)
+        } else {
+          warnings <<- c(warnings, conditionMessage(w))
+        }
         invokeRestart("muffleWarning")
       }
     ),
     error = function(e) {
-      list(status = "error", error = conditionMessage(e), result = NULL, sandwich = NULL)
+      error <- conditionMessage(e)
+      if (!is.null(lost)) error <- paste0(WORKER_FAILED, ": ", error)
+      list(status = "error", error = error, result = NULL, sandwich = NULL)
     }
   )
   c(outcome, list(seconds = proc.time()[["elapsed"]] - started,

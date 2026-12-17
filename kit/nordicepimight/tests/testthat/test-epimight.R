@@ -140,6 +140,26 @@ test_that("a call whose parallel worker dies is an error, not a result short of 
   expect_null(o$result)
 })
 
+test_that("a call whose parallel worker stops with an error gives that error", {
+  skip_on_os("windows")
+  # As EPIMIGHT's stratified CIF does since ccd50bf: a worker's error comes back as a
+  # try-error, and the CIF stops naming it.
+  mclapply <- parallel::mclapply
+  strata <- function(key) {
+    got <- mclapply(1:4, function(i) if (i == 2) stop("no time left in stratum 2") else i,
+                    mc.cores = 2)
+    failed <- Filter(function(r) inherits(r, "try-error"), got)
+    if (length(failed) > 0) stop("a stratum failed: ", trimws(failed[[1]]))
+    list(results = data.table(stratum = unlist(got)))
+  }
+  job <- data.table(job = "cif a", kind = "cif", method = "run_cif", args = list(list(key = "a")))
+  o <- run_job(list(run_cif = strata), job)
+  expect_equal(o$status, "error")
+  expect_match(o$error,
+               paste0("^", WORKER_FAILED, ": a stratum failed: .*no time left in stratum 2"))
+  expect_null(o$result)
+})
+
 test_that("the real pipeline gives the same outcomes with 2 runs as with 1", {
   skip_on_os("windows")
   inputs <- check_fixture()$inputs
