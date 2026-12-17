@@ -123,8 +123,8 @@ test_that("a forked call whose process dies is an error, not a missing result", 
 
 test_that("a call whose parallel worker dies is an error, not a result short of its part", {
   skip_on_os("windows")
-  # As EPIMIGHT's stratified CIF does (CumulativeIncidenceAnalysis-class.R:258-260): mclapply
-  # over the strata, then rbindlist, which drops the NULLs of a worker that died.
+  # As EPIMIGHT's stratified CIF did up to f0d23aa (CumulativeIncidenceAnalysis-class.R:258-260
+  # there): mclapply over the strata, then rbindlist, which drops the NULLs of a worker that died.
   mclapply <- parallel::mclapply
   strata <- function(key) {
     got <- mclapply(1:4, function(i) {

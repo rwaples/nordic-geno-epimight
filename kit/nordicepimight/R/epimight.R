@@ -167,9 +167,10 @@ from_mclapply <- function(w) {
   is.call(call) && sub("^parallel:::?", "", deparse(call[[1]])[1]) == "mclapply"
 }
 
-# A call's outcome. A warning from mclapply fails it: EPIMIGHT's stratified CIF binds what its
-# workers return (CumulativeIncidenceAnalysis-class.R:258-260), so a lost worker's strata would
-# be missing from an "ok" result.
+# A call's outcome. A warning from mclapply fails it: up to f0d23aa, EPIMIGHT's stratified CIF
+# bound what its workers returned (CumulativeIncidenceAnalysis-class.R:258-260 there), so a
+# lost worker's strata were missing from an "ok" result. EPIMIGHT stops on that since ccd50bf,
+# but the warning comes first, so the error is still WORKER_FAILED, which the tables step reads.
 run_job <- function(pipeline, job) {
   started <- proc.time()[["elapsed"]]
   warnings <- character()

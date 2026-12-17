@@ -3,7 +3,7 @@
 epimight:
   repo: rwaples/epimight
   branch: master
-  commit: f0d23aacc41e8eebc7611718b736d22d5e835ddd
+  commit: efee10ed3d51c6d1fa04389f1e083732d353621a
   version: 2.2.0
 pedigreegraph:
   repo: rwaples/pedigree-graph

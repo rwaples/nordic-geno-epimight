@@ -27,6 +27,12 @@ and no rg, where the old pin stepped back to an earlier age (rwaples/epimight#17
 pooled rg also carries rhh, pooled on rhh's own SEs. The kit's predicted stops, its rg age
 rebuild and the self-test reference (fitACE_epimight's `"table_end"` rule) follow it.
 
+Amended 2026-12-17: the pin moved to the fork's `master` (`efee10e`), which changes no
+estimate. A stratified CIF stops when a parallel worker is killed or fails, where it left
+that worker's strata out of its result (`ccd50bf`). `Pipeline$new` and the first cohort a
+pipeline reads take less memory (`cc35bfa`, `efee10e`), so the `epimight` step fits 8
+million people in 64 GB with `epimight_runs: 2`.
+
 ## Context
 
 The first version ran EPIMIGHT in BioPsyk's Docker image, pinned by digest. That image
