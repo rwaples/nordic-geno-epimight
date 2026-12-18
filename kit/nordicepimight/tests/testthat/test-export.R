@@ -57,6 +57,26 @@ test_that("a count hidden in one relatives CIF can't be read off the population 
   expect_equal(out[cohort == "population", age], c(0, 20, 21, 22, 25, 30))
 })
 
+test_that("what the export hides doesn't depend on the stratify column's name", {
+  cif <- split_curves(WITH_FS, c(12, 25, 30, 30))
+  kept <- suppress_cif(cif, 5L, "birth_year")$table
+  # Names the rule's own code uses; data.table would read such a column in their place.
+  for (name in c("min_count", "from", "keys", "curve", "pair")) {
+    renamed <- setnames(copy(cif), "birth_year", name)[, (name) := "0"]
+    out <- suppress_cif(renamed, 5L, name)$table
+    expect_equal(out[, !name, with = FALSE], kept[, !"birth_year"], info = name)
+  }
+})
+
+test_that("a relatives CIF with no case leaves the other shown like the population's", {
+  cif <- split_curves(WITH_FS, numeric(0))
+  out <- suppress_cif(cif, 5L, "birth_year")$table
+  # Without a case, the with-relatives curve is the population curve; 0 is not hidden.
+  expect_equal(out[cohort == "with_relatives", age], c(21, 22, 25))
+  expect_equal(out[cohort == "population", age], c(0, 21, 22, 25))
+  expect_equal(derivable_small(out, "birth_year", 5L), 0L)
+})
+
 test_that("relatives CIFs are shown from the first age both have more than 5 cases", {
   cif <- split_curves(c(WITH_FS, 35, 40), c(12, 25, 30, 30, 31, 33, 33, 33))
   out <- suppress_cif(cif, 5L, "birth_year")$table

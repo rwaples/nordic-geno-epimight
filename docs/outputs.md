@@ -106,12 +106,16 @@ image, ask for a clean one.
 - A trait's `with_relatives` and `without_relatives` curves share out its population
   curve's cases, so one curve's small count would be the population's less the other's. In
   each relationship and stratum, both curves lose every row before the first age at which
-  both have more than `export_min_count` cases, and all their rows when one of them never
-  does.
+  both have more than `export_min_count` cases, and all their rows when one of them ends
+  with 1 to `export_min_count`. A curve with no case leaves the other equal to the
+  population curve, so that one is shown as it is.
 - `run.yaml` names the input files without their paths and records what was suppressed.
 
 These rules are preliminary. Nothing yet covers small differences between neighbouring
-cells, such as one new case between two ages of a CIF curve.
+cells, such as one new case between two ages of a CIF curve. One such difference comes
+from the rule above: just before a pair of curves is first shown, one of them had
+`export_min_count` cases or fewer, and with the population curve that can give its count
+exactly (in the toy's export, a count of 5 in 10 of its 72 pairs).
 Before sending:
 
 1. Open `6_export/report.html` and `6_export/cohort_summary.tsv` and look for anything

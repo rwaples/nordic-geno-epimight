@@ -7,7 +7,8 @@
 # suppressed, and so are counts that add up to one that is not: the outcomes of a summary
 # row, and a trait's CIFs with and without relatives, whose cases sum to its population
 # curve's. No rule yet covers counts that can be derived from neighbouring cells, such as the
-# increment between two CIF ages.
+# increment between two CIF ages, or the count just before a pair of CIFs with and without
+# relatives is first shown, which suppress_cif's own rule bounds.
 
 EXPORT_TABLES <- c("h2.tsv", "rg.tsv", "cif.tsv", "cohort_summary.tsv")
 SUMMARY_COUNTS <- c("probands", "cases", "competing", "censored", "with_relatives",
@@ -47,17 +48,28 @@ safe_from <- function(age, cases, min_count) {
 # with and without relatives split its population curve's cases, so one's small count would
 # be the population's less the other's. In each trait, relationship and stratum, both also
 # lose every row before the first age at which both have more than min_count cases, and all
-# their rows when one never does: before that age neither count is shown, from it neither
-# is small.
+# their rows when one ends with 1 to min_count: before that age neither count is shown, from
+# it neither is small. A curve with no case leaves the other equal to the population curve,
+# which is shown, so it hides nothing.
+#
+# The curves are numbered with frankv and the rest works on plain vectors: inside a
+# data.table expression, a stratify column could stand in for a variable here (min_count,
+# say) and silently change what is hidden.
 suppress_cif <- function(cif, min_count, stratify) {
   drop <- small(cif$cases, min_count)
   relatives <- which(cif$cohort %chin% RELATIVES_COHORTS)
   if (length(relatives) > 0) {
     keys <- c("index_trait", "relationship", stratify)
-    curves <- cif[relatives, c(keys, "cohort", "age", "cases"), with = FALSE]
-    starts <- curves[, .(from = safe_from(age, cases, min_count)), by = c(keys, "cohort")]
-    starts <- starts[, .(from = max(from)), by = keys]
-    drop[relatives[curves$age < starts[curves, from, on = keys]]] <- TRUE
+    columns <- lapply(stats::setNames(nm = c(keys, "cohort")), function(col) cif[[col]][relatives])
+    pair <- frankv(columns, cols = keys, ties.method = "dense", na.last = TRUE)
+    curve <- frankv(columns, ties.method = "dense", na.last = TRUE)
+    age <- cif$age[relatives]
+    cases <- cif$cases[relatives]
+    curve_from <- vapply(split(seq_along(curve), curve),
+                         function(i) safe_from(age[i], cases[i], min_count), 0)
+    pair_of_curve <- pair[match(seq_along(curve_from), curve)]
+    pair_from <- tapply(curve_from, pair_of_curve, max)
+    drop[relatives[age < pair_from[pair]]] <- TRUE
   }
   list(table = cif[!drop], hidden = sum(drop))
 }
