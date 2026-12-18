@@ -60,7 +60,7 @@ plot_cif <- function(cif, stratify) {
 }
 
 # One trait's population CIF against its CIFs with and without relatives: one panel per
-# relationship, in RELATIONSHIPS order, coloured by curve, one line per stratum.
+# relationship, in RELATIONSHIPS order, one colour per stratum and one linetype per curve.
 plot_relatives_cif <- function(cif, trait, stratify) {
   population <- unique(cif[cohort == "population" & index_trait == trait, !"analysis_id"])
   relatives <- cif[cohort %chin% RELATIVES_COHORTS & index_trait == trait]
@@ -70,12 +70,14 @@ plot_relatives_cif <- function(cif, trait, stratify) {
   d[, `:=`(stratum = stratum_label(d, stratify),
            relationship = factor(relationship, levels = panels),
            cohort = factor(cohort, levels = c("population", RELATIVES_COHORTS)))]
-  ggplot2::ggplot(d, ggplot2::aes(x = age, y = cif, colour = cohort, linetype = stratum,
+  # Strata take the colour, as in plot_cif: linetypes run out at 13, and a stratum past
+  # them would not be drawn.
+  ggplot2::ggplot(d, ggplot2::aes(x = age, y = cif, colour = stratum, linetype = cohort,
                                   group = interaction(cohort, stratum))) +
     ggplot2::geom_step() +
     ggplot2::facet_wrap(~relationship, ncol = 4) +
-    ggplot2::labs(x = "age", y = "cumulative incidence", colour = NULL,
-                  linetype = paste(stratify, collapse = " / "),
+    ggplot2::labs(x = "age", y = "cumulative incidence", linetype = NULL,
+                  colour = paste(stratify, collapse = " / "),
                   title = sprintf("%s: CIF with and without relatives", trait)) +
     ggplot2::theme_minimal(base_size = 10)
 }

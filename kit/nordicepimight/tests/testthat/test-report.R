@@ -68,3 +68,18 @@ test_that("each relationship's panel shows the population curve, in RELATIONSHIP
   expect_equal(d[cohort == "population", .N, keyby = relationship]$N, c(2L, 2L))
   expect_equal(levels(d$cohort), c("population", "with_relatives", "without_relatives"))
 })
+
+test_that("every stratum's curves are drawn, past the 13 linetypes ggplot2 has", {
+  strata <- as.character(seq(1900, by = 5, length.out = 16))
+  curves <- function(cohort, relationship) {
+    d <- CJ(birth_year = strata, age = c(0, 50))
+    d[, `:=`(analysis_id = NA_character_, cohort = cohort, relationship = relationship,
+             index_trait = "a", cif = age / 100)]
+  }
+  cif <- rbind(curves("population", NA_character_), curves("with_relatives", "FS"),
+               curves("without_relatives", "FS"))
+  drawn <- ggplot2::ggplot_build(plot_relatives_cif(cif, "a", "birth_year"))$data[[1]]
+  expect_equal(length(unique(drawn$group)), 3L * length(strata))
+  expect_false(anyNA(drawn$colour))
+  expect_false(anyNA(drawn$linetype))
+})
