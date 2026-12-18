@@ -49,7 +49,9 @@ relative_pairs <- function(pedigree, relationships, half_sibs_need_both_parents)
   pairs <- as.data.table(pedigreegraph::relationship_pairs(
     graph, categories = unique(unlist(wanted$pair_codes)), ids = FALSE, progress = FALSE
   ))
-  pairs[, code := as.character(code)]
+  # Each code's rows of `pairs`. The filters and each relationship's table below work on its
+  # codes' rows only, so no temporary is as long as all the pairs.
+  rows <- split(seq_len(nrow(pairs)), pairs$code)
   birth_set <- pedigree$multiple_birth_set
   if (is.null(birth_set)) {
     stop("the checked pedigree has no multiple_birth_set column; rerun the check step",
@@ -57,23 +59,40 @@ relative_pairs <- function(pedigree, relationships, half_sibs_need_both_parents)
   }
   sex <- as.character(pedigree$sex)
   known <- sex %chin% c("1", "2")
-  pairs <- pairs[!(code == "FS" & fcoalesce(birth_set[first] == birth_set[second], FALSE) &
-                     !(known[first] & known[second] & sex[first] != sex[second]))]
+  fs <- rows[["FS"]]
+  if (length(fs) > 0) {
+    first <- pairs$first[fs]
+    second <- pairs$second[fs]
+    twin <- fcoalesce(birth_set[first] == birth_set[second], FALSE) &
+      !(known[first] & known[second] & sex[first] != sex[second])
+    rows[["FS"]] <- fs[!twin]
+  }
   parents_known <- !is.na(pedigree$mother) & !is.na(pedigree$father)
-  pairs[, dropped := half_sibs_need_both_parents & code %chin% HALF_SIB_CODES &
-          !(parents_known[first] & parents_known[second])]
+  dropped <- stats::setNames(integer(length(HALF_SIB_CODES)), HALF_SIB_CODES)
+  if (half_sibs_need_both_parents) {
+    for (code in intersect(HALF_SIB_CODES, names(rows))) {
+      r <- rows[[code]]
+      keep <- parents_known[pairs$first[r]] & parents_known[pairs$second[r]]
+      rows[[code]] <- r[keep]
+      dropped[[code]] <- sum(!keep)
+    }
+  }
   # pedigreegraph gives each pair once, under its closest code (relationship_pairs' help).
+  pair_rows <- function(codes) sort(unlist(rows[codes], use.names = FALSE))
   half <- wanted[vapply(pair_codes, function(codes) all(codes %chin% HALF_SIB_CODES), NA)]
-  dropped_of <- lapply(half$pair_codes, function(codes) pairs[code %chin% codes, dropped])
-  half_sibs <- data.table(relationship = half$relationship,
-                          pairs_kept = vapply(dropped_of, function(d) sum(!d), 0L),
-                          pairs_dropped = vapply(dropped_of, sum, 0L))
+  half_sibs <- data.table(
+    relationship = half$relationship,
+    pairs_kept = vapply(half$pair_codes, function(codes) length(pair_rows(codes)), 0L),
+    pairs_dropped = vapply(half$pair_codes, function(codes) sum(dropped[codes]), 0L)
+  )
   out <- lapply(seq_len(nrow(wanted)), function(i) {
-    p <- pairs[code %in% wanted$pair_codes[[i]] & !dropped]
+    r <- pair_rows(wanted$pair_codes[[i]])
+    first <- pairs$first[r]
+    second <- pairs$second[r]
     both <- if (wanted$directional[i]) {
-      p[, .(person = first, relative = second)]
+      data.table(person = first, relative = second)
     } else {
-      rbind(p[, .(person = first, relative = second)], p[, .(person = second, relative = first)])
+      data.table(person = c(first, second), relative = c(second, first))
     }
     unique(both[person != relative])
   })

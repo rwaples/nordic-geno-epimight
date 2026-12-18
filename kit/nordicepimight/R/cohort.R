@@ -37,11 +37,12 @@ relative_counts <- function(p, status) {
 # pedigree row): how many there are and how many of the relatives have no row in that file,
 # so never count for the trait (#1).
 pair_coverage <- function(p, has_row, decade, relationship) {
-  from <- has_row[p$person]
-  d <- data.table(relationship = relationship, relative_birth_decade = decade[p$relative[from]],
-                  missing = !has_row[p$relative[from]])
-  d[, .(pairs = .N, relative_no_trait_row = sum(missing)),
-    keyby = .(relationship, relative_birth_decade)]
+  relatives <- p$relative[has_row[p$person]]
+  d <- data.table(relative_birth_decade = decade[relatives], missing = !has_row[relatives])
+  counts <- d[, .(pairs = .N, relative_no_trait_row = sum(missing)),
+              keyby = relative_birth_decade]
+  set(counts, j = "relationship", value = rep(relationship, nrow(counts)))
+  setcolorder(counts, "relationship")[]
 }
 
 # Calls `each(part)` with the cohort table one part at a time, each part one trait and
@@ -92,7 +93,7 @@ cohort_parts <- function(inputs, each, each_trait) {
       w <- windows[trait == def$trait & relationship == rel, w]
       relatives <- relatives_status(rows, probands, def, w, study$study_end)
       relative_status <- rep(NA_integer_, n)
-      relative_status[chmatch(relatives$relative_id, pedigree$id)] <- relatives$relative_status
+      relative_status[relatives$relative_row] <- relatives$relative_status
       counts <- relative_counts(pairs[[rel]], relative_status)
       set(trait_counts, j = paste0("relatives_n_", rel), value = counts$all[probands$ped_row])
       if (rel %chin% analysed) {

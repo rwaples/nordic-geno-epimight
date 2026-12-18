@@ -68,10 +68,11 @@ trait2_flags <- function(probands, rule, onsets) {
   list(flag = flag, age2 = age2)
 }
 
-# The people counted as relatives for one trait and relationship: the trait file's rows,
-# or its probands with filter_relatives, inside the relatives' window `w` (NA: none).
+# The people counted as relatives for one trait and relationship, by pedigree row: the trait
+# file's rows, or its probands with filter_relatives, inside the relatives' window `w` (NA:
+# none).
 relatives_status <- function(rows, probands, rule, w, study_end) {
   source <- if (rule$filter_relatives) probands else rows
   if (!is.na(w)) source <- apply_window(source, w, study_end)$data
-  source[, .(relative_id = id, relative_status = status)]
+  source[, .(relative_row = ped_row, relative_status = status)]
 }

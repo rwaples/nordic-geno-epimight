@@ -79,7 +79,7 @@ test_that("trait2 onsets after max_followup are ignored", {
 })
 
 test_that("relatives come from the file, or from the probands with filter_relatives", {
-  rows <- people(c(30, 60), status = c(1, 1))
+  rows <- people(c(30, 60), status = c(1, 1))[, ped_row := c(4L, 7L)]
   probands <- rows[1]
   expect_equal(nrow(relatives_status(rows, probands, rule_of(), NA, end)), 2L)
   expect_equal(nrow(relatives_status(rows, probands, rule_of(filter_relatives = TRUE), NA, end)),
