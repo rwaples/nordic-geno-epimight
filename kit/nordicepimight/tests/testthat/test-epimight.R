@@ -41,6 +41,55 @@ test_that("each EPIMIGHT call is planned once, with what rg needs", {
   expect_equal(jobs[job == "h2_pooled|t1|t1|FS", args][[1]]$method, "fixed")
 })
 
+test_that("each trait gets a CIF with and without relatives per relationship", {
+  analyses <- data.table(analysis_id = c("a", "b"), analysis = c("h2", "rg"), trait = "t2",
+                         relatives_trait = c("t2", "t1"), relationship = "FS")
+  jobs <- plan_relatives_jobs(analyses, "birth_year")
+  expect_equal(jobs$job, c(paste0("cif_relatives|t1|", RELATIONSHIPS$relationship),
+                           paste0("cif_relatives|t2|", RELATIONSHIPS$relationship)))
+  expect_equal(jobs$args[[1]], list(index_trait = "t1",
+                                    stratify_columns = list("birth_year", "cohort")))
+})
+
+test_that("a CIF with or without relatives is the population CIF of just those probands", {
+  skip_on_os("windows")
+  study <- repo_file("selftest", "toy", "site.yaml")
+  skip_if_not(file.exists(study), "not run from the repository")
+  inputs <- check_inputs(study, tempfile("check"), validate = skip_pedsum)$inputs
+  stratify <- inputs$study$stratify
+  built <- build_cohort(inputs)
+  jobs <- plan_relatives_jobs(inputs$analyses, stratify)
+  outcomes <- function(runs) {
+    ran <- NULL
+    utils::capture.output(ran <- run_relatives_jobs(
+      built$relatives_n, jobs, list(runs = runs, threads = 1L, total = runs), stratify
+    ))
+    lapply(ran, function(o) o[c("status", "error", "result", "warnings")])
+  }
+  ran <- outcomes(1L)
+  expect_equal(vapply(ran, `[[`, "", "status"), rep("ok", nrow(jobs)))
+  expect_identical(outcomes(2L), ran)
+  # The reference: EPIMIGHT's population CIF on a pipeline of its own over the cohort table's
+  # rows of the trait and relationship, kept to the probands with relatives, or without.
+  population_cif <- function(pool, trait) {
+    as.data.table(epimight::Pipeline$new(pool = pool)$run_cif(
+      index_trait = trait, stratify_columns = as.list(stratify)
+    )$results)
+  }
+  compared <- 0L
+  for (k in which(jobs$relationship %in% inputs$analyses$relationship)) {
+    pool <- built$cohort[trait == jobs$index_trait[k] & relatives_kind == jobs$relationship[k]]
+    for (with in c(TRUE, FALSE)) {
+      curve <- RELATIVES_COHORTS[[if (with) "with" else "without"]]
+      expected <- population_cif(pool[(relatives_n > 0L) == with], jobs$index_trait[k])
+      expect_equal(ran[[k]]$result[cohort == curve, !"cohort"], expected)
+      compared <- compared + 1L
+    }
+  }
+  # Two traits, three relationships (PO, FS, HS), two curves each.
+  expect_equal(compared, 12L)
+})
+
 test_that("epimight_runs splits the site's threads, never past them, and one run on Windows", {
   split <- function(threads, runs = NULL, windows = FALSE) {
     unlist(epimight_split(list(threads = threads, epimight_runs = runs), windows))

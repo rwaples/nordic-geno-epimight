@@ -12,6 +12,8 @@ RELATIONSHIPS <- data.table::data.table(
 )
 RELATIONSHIP_CHOICE <- sprintf("relationship must be one of %s",
                                paste(RELATIONSHIPS$relationship, collapse = ", "))
+# The cohort step's relatives_n.tsv: relatives_n for every relationship, in this order.
+RELATIVES_N_COLUMNS <- paste0("relatives_n_", RELATIONSHIPS$relationship)
 # The half-sib pair codes. pedigreegraph calls two people MHS when they share a known
 # mother but not both parents, so two children of one mother whose fathers are unknown are
 # MHS though they may be full sibs; PHS likewise (ADR 0003, amendment of 2026-12-18).

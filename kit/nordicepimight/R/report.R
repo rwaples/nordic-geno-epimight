@@ -1,6 +1,7 @@
 # Step 5, report: one self-contained HTML page from the step-4 tables (D17, D18). Each
 # analysis gets its estimates, a forest plot, its CIF curves and its cohort counts; then
-# the h2 forests per trait, the rg heatmaps per relationship and a summary table.
+# each trait's CIFs with and without relatives against its population curve, the h2 forests
+# per trait, the rg heatmaps per relationship and a summary table.
 
 # Each row's stratify values joined by " / "; "pooled" for a pooled row.
 stratum_label <- function(d, stratify) {
@@ -56,6 +57,46 @@ plot_cif <- function(cif, stratify) {
     ggplot2::labs(x = "age", y = "cumulative incidence",
                   colour = paste(stratify, collapse = " / ")) +
     ggplot2::theme_minimal(base_size = 10)
+}
+
+# One trait's population CIF against its CIFs with and without relatives: one panel per
+# relationship, in RELATIONSHIPS order, coloured by curve, one line per stratum.
+plot_relatives_cif <- function(cif, trait, stratify) {
+  population <- unique(cif[cohort == "population" & index_trait == trait, !"analysis_id"])
+  relatives <- cif[cohort %chin% RELATIVES_COHORTS & index_trait == trait]
+  panels <- intersect(RELATIONSHIPS$relationship, relatives$relationship)
+  d <- rbind(rbindlist(lapply(panels, function(r) copy(population)[, relationship := r])),
+             relatives[, !"analysis_id"])
+  d[, `:=`(stratum = stratum_label(d, stratify),
+           relationship = factor(relationship, levels = panels),
+           cohort = factor(cohort, levels = c("population", RELATIVES_COHORTS)))]
+  ggplot2::ggplot(d, ggplot2::aes(x = age, y = cif, colour = cohort, linetype = stratum,
+                                  group = interaction(cohort, stratum))) +
+    ggplot2::geom_step() +
+    ggplot2::facet_wrap(~relationship, ncol = 4) +
+    ggplot2::labs(x = "age", y = "cumulative incidence", colour = NULL,
+                  linetype = paste(stratify, collapse = " / "),
+                  title = sprintf("%s: CIF with and without relatives", trait)) +
+    ggplot2::theme_minimal(base_size = 10)
+}
+
+# Per relationship (RELATIONSHIPS order) and stratum of one trait's CIFs with and without
+# relatives, both CIFs at the last age both curves have a row (as h2_table_end reads "share")
+# and their ratio, NA where the without-relatives CIF is 0 there. A stratum where the curves
+# share no age has NA age and values.
+relatives_cif_ratio <- function(cif, trait, stratify) {
+  keys <- c("relationship", stratify)
+  curve <- function(which, name) {
+    d <- cif[index_trait == trait & cohort == which, c(keys, "age", "cif"), with = FALSE]
+    setnames(d, "cif", name)
+  }
+  shared <- merge(curve(RELATIVES_COHORTS[["with"]], "cif_with"),
+                  curve(RELATIVES_COHORTS[["without"]], "cif_without"), by = c(keys, "age"))
+  last <- shared[order(age), .SD[.N], by = keys]
+  cells <- unique(cif[index_trait == trait & cohort %chin% RELATIVES_COHORTS, ..keys])
+  d <- merge(cells, last, by = keys, all.x = TRUE)
+  d[, ratio := ifelse(cif_without > 0, cif_with / cif_without, NA_real_)]
+  d[order(match(relationship, RELATIONSHIPS$relationship))]
 }
 
 # Estimate (sandwich 95% CI) as text; NA when there is none.

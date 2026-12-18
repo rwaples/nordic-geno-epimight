@@ -1,5 +1,6 @@
 # Step 4, tables: EPIMIGHT's raw results as h2.tsv, rg.tsv and cif.tsv (runner decisions
-# O1-O11, with analysis_id on every row, D16), plus cohort_summary.tsv and run.yaml.
+# O1-O11, with analysis_id on every row, D16), plus cohort_summary.tsv and run.yaml. cif.tsv
+# ends with each trait's CIFs with and without relatives, whose analysis_id is NA.
 #
 # Rows come from the cohort table, not from what EPIMIGHT returned (O8): every analysis
 # gets a row per stratum of its index trait and a pooled row. Each call's outcome is first
@@ -245,6 +246,8 @@ predict_stop <- function(job, facts, results, stratify, ages) {
   rel <- job$relationship
   switch(job$kind,
     cif = curve_cause(facts, job$index_trait, job$relatives_trait, rel),
+    # The population curve's probands, split by `cohort`: the same stops.
+    cif_relatives = curve_cause(facts, job$index_trait),
     h2 = h2_cause(facts, job$index_trait, rel),
     h2_pooled = {
       found <- h2_cause(facts, job$index_trait, rel)
@@ -460,6 +463,18 @@ rg_block <- function(a, facts, results, notes, stratify, ages) {
         conform(pooled[, (names(identity)) := identity], columns))
 }
 
+# One CIF result as cif.tsv rows, with `identity`'s columns set; NULL for no result.
+as_cif_rows <- function(d, identity, stratify) {
+  if (is.null(d)) {
+    return(NULL)
+  }
+  d <- copy(d)
+  setnames(d, names(CIF_RENAME), CIF_RENAME)
+  # Full length, so a column EPIMIGHT left NA (logical) takes the identity's type.
+  d[, (names(identity)) := lapply(identity, rep, nrow(d))]
+  conform(d, cif_columns(stratify))
+}
+
 cif_rows <- function(a, results, stratify) {
   curves <- if (a$analysis == "h2") {
     list(list("population", a$trait, NA, NA),
@@ -469,15 +484,23 @@ cif_rows <- function(a, results, stratify) {
          list("cross", a$trait, a$relatives_trait, a$relationship))
   }
   rbindlist(lapply(curves, function(cv) {
-    d <- results[[job_id("cif", cv[[2]], cv[[3]], cv[[4]])]]
-    if (is.null(d)) {
-      return(NULL)
-    }
-    d <- copy(d)
-    setnames(d, names(CIF_RENAME), CIF_RENAME)
-    d[, `:=`(analysis_id = a$analysis_id, cohort = cv[[1]], relationship = cv[[4]],
-             index_trait = cv[[2]], relatives_trait = cv[[3]])]
-    conform(d, cif_columns(stratify))
+    as_cif_rows(results[[job_id("cif", cv[[2]], cv[[3]], cv[[4]])]],
+                list(analysis_id = a$analysis_id, cohort = cv[[1]], relationship = cv[[4]],
+                     index_trait = cv[[2]], relatives_trait = cv[[3]]),
+                stratify)
+  }))
+}
+
+# Every cif_relatives result as cif.tsv rows: its `cohort` stratum (with_relatives or
+# without_relatives) is the curve, and the trait is both index_trait and relatives_trait. They
+# belong to no analysis.
+relatives_cif_rows <- function(jobs, results, stratify) {
+  jobs <- jobs[kind == "cif_relatives"]
+  rbindlist(lapply(seq_len(nrow(jobs)), function(k) {
+    as_cif_rows(results[[jobs$job[k]]],
+                list(analysis_id = NA_character_, relationship = jobs$relationship[k],
+                     index_trait = jobs$index_trait[k], relatives_trait = jobs$index_trait[k]),
+                stratify)
   }))
 }
 
@@ -495,9 +518,9 @@ build_tables <- function(analyses, cohort, epimight, stratify) {
   rg <- rbindlist(lapply(which(analyses$analysis == "rg"), function(k) {
     rg_block(analyses[k], facts, results, verdict$notes, stratify, verdict$ages)
   }))
-  cif <- rbindlist(lapply(seq_len(nrow(analyses)), function(k) {
+  cif <- rbindlist(c(lapply(seq_len(nrow(analyses)), function(k) {
     cif_rows(analyses[k], results, stratify)
-  }))
+  }), list(relatives_cif_rows(epimight$jobs, results, stratify))))
   list(tables = list(h2 = conform(h2, h2_columns(stratify)),
                      rg = conform(rg, rg_columns(stratify)),
                      cif = conform(cif, cif_columns(stratify))),

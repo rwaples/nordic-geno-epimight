@@ -56,6 +56,10 @@ It runs every step in `OUT/run/` and checks:
   against fitACE_epimight's independent Python values in `expected/h2.tsv`,
   `expected/rg.tsv` and `expected/cif.tsv`, written by its
   `scripts/kit_selftest_expected.py` at `ef685dd` (branch `main`);
+- for every trait, relationship and stratum, that the CIFs with and without relatives
+  have, at their last rows, cases that add up to the population CIF's, and that the
+  with-relatives CIF has the cases of the probands with `relatives_n_<relationship>` above
+  0 in `OUT/run/2_cohort/relatives_n.tsv` (a stratum with no case has no row: 0);
 - that `001`, `1` and `1.0` stay three people;
 - that `h2_unestimable` comes out as NA rows with a note;
 - that `OUT/run/6_export/` holds only the shareable files, no count from 1 to

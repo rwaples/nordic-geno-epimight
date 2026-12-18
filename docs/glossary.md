@@ -104,6 +104,10 @@ _Avoid_: pool (EPIMIGHT's argument name), TTE, long table
 The subsets of the cohort table EPIMIGHT draws for one analysis: everyone with the trait's rows; those with an affected relative of one relationship; the same for another trait's relatives.
 _Avoid_: bare "cohort" for any of these
 
+**With-relatives cohort**, **without-relatives cohort**:
+A trait's probands split by whether they have at least one relative of one relationship with a row in the trait's file (`relatives_n > 0`), whether or not affected. The kit draws each trait's population CIF over each, for all eight relationships, in the same strata as the **Population cohort**; they belong to no **Analysis**.
+_Avoid_: "has relatives" without the relationship
+
 **Step**:
 One of the kit's commands, run in order: check, cohort, epimight, tables, report, export, each writing `OUT/<n>_<step>/`. `pixi run study` runs all six. **Step 0** is the site's own data preparation before them (`docs/step-0.md`); `pixi run setup`, which builds the software, is not a step.
 _Avoid_: stage, phase

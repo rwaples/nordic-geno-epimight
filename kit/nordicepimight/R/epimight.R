@@ -1,6 +1,8 @@
 # Step 3, epimight: one EPIMIGHT Pipeline over the cohort table and the pedigree,
-# and one call per distinct estimate the analyses need. Every call runs inside tryCatch;
-# the tables step decides which errors EPIMIGHT was bound to raise. Writes
+# and one call per distinct estimate the analyses need. Then, per trait and relationship,
+# the trait's population CIF over a pool of its own that splits the probands into those
+# with and without a relative of the relationship (relatives_n.tsv). Every call runs inside
+# tryCatch; the tables step decides which errors EPIMIGHT was bound to raise. Writes
 # 3_epimight/results.rds (each call's arguments, outcome and unrounded result) and
 # jobs.tsv (each call's outcome and time).
 
@@ -61,6 +63,43 @@ plan_jobs <- function(analyses, stratify) {
           job("rg_pooled", "run_rg", i, j, rel, c(args, list(meta_analyze = POOLED_METHOD))))
   })
   unique(rbindlist(c(population, same_trait, cross)), by = "job")
+}
+
+# The `cohort` stratum of a cif_relatives pool, which names the curve in cif.tsv.
+RELATIVES_COHORTS <- c(with = "with_relatives", without = "without_relatives")
+
+# One cif_relatives call per trait the analyses use and per relationship, in RELATIONSHIPS
+# order: the trait's population CIF over relatives_pool, stratified also by `cohort`.
+plan_relatives_jobs <- function(analyses, stratify) {
+  traits <- sort(unique(c(analyses$trait, analyses$relatives_trait)), method = "radix")
+  jobs <- CJ(index_trait = traits, relationship = RELATIONSHIPS$relationship, sorted = FALSE)
+  jobs[, `:=`(job = mapply(job_id, "cif_relatives", index_trait, NA, relationship,
+                           USE.NAMES = FALSE),
+              kind = "cif_relatives", method = "run_cif", relatives_trait = NA_character_,
+              args = lapply(index_trait, function(t) cif_args(c(stratify, "cohort"), t)))]
+  setcolorder(jobs, c("job", "kind", "method", "index_trait", "relatives_trait",
+                      "relationship", "args"))[]
+}
+
+# One cif_relatives call's pool: the trait's rows of relatives_n.tsv with the columns
+# EPIMIGHT's pool requires, relatives_kind the relationship and relatives_n its count, and
+# `cohort` with_relatives where that count is above 0 (a relative with a row in the trait's
+# file, inside the relatives' window), else without_relatives.
+relatives_pool <- function(counts, trait, relationship, stratify) {
+  rows <- which(counts$trait == trait)
+  n <- counts[[paste0("relatives_n_", relationship)]][rows]
+  cbind(counts[rows, c("person_id", "trait", "trait_status", "trait_age", stratify), with = FALSE],
+        relatives_kind = relationship, relatives_n = n, relatives_n_trait = 0L,
+        cohort = ifelse(n > 0L, RELATIVES_COHORTS[["with"]], RELATIVES_COHORTS[["without"]]))
+}
+
+# A cif_relatives call's pipeline, built from its pool when the call runs, inside run_job, so
+# its time and any error are the call's. No pedigree: a CIF has no sandwich.
+relatives_pipeline <- function(counts, job, stratify) {
+  list(run_cif = function(...) {
+    pool <- relatives_pool(counts, job$index_trait, job$relationship, stratify)
+    epimight::Pipeline$new(pool = pool)$run_cif(...)
+  })
 }
 
 # The stages of the step's calls: each reads the cache the stages before it filled (the CIF
@@ -127,36 +166,60 @@ run_jobs <- function(pipeline, jobs, split) {
   ran
 }
 
-# The calls `idx` forked `split$runs` at a time. Each fork prints its line when it ends and
-# returns its outcome and, when it differs from the result, its cache entry, which is added
-# here. A fork that died (killed for memory, say) is an error the tables step stops on.
-forked_jobs <- function(pipeline, jobs, idx, split) {
+# The calls `idx` forked `split$runs` at a time, each fork's outcome `run(i)`. Each fork
+# prints its line when it ends. A fork that died (killed for memory, say) is an error the
+# tables step stops on.
+in_forks <- function(jobs, idx, split, run) {
   got <- parallel::mclapply(idx, function(i) {
     # data.table drops to one thread in a fork, and must stay there: OpenMP can hang in a
     # child after the parent used it. EPIMIGHT's CIF mclapply takes the run's share.
     options(mc.cores = split$threads)
-    o <- run_job(pipeline, jobs[i])
+    o <- run(i)
     report_job(jobs[i], o)
-    entry <- if (o$status == "ok") pipeline$get_results(CACHE_TYPES[[jobs$kind[i]]], jobs$args[[i]])
-    o$cache <- if (!is.null(entry) && identical(entry, o$result)) "result" else entry
     o
   }, mc.cores = split$runs, mc.preschedule = FALSE)
   lapply(seq_along(idx), function(k) {
     o <- got[[k]]
-    job <- jobs[idx[k]]
     if (!is.list(o) || is.null(o$status)) {
       why <- if (inherits(o, "try-error")) trimws(as.character(o)) else
         "no result returned (most likely killed for lack of memory)"
       o <- list(status = "error", error = paste0(FORK_FAILED, ": ", why), result = NULL,
                 sandwich = NULL, seconds = NA_real_, warnings = "")
-      report_job(job, o)
-      return(o)
+      report_job(jobs[idx[k]], o)
     }
+    o
+  })
+}
+
+# The calls `idx` on `pipeline`, forked. Each fork returns, with its outcome, its cache entry
+# when that differs from the result, and the entry is added here.
+forked_jobs <- function(pipeline, jobs, idx, split) {
+  got <- in_forks(jobs, idx, split, function(i) {
+    o <- run_job(pipeline, jobs[i])
+    entry <- if (o$status == "ok") pipeline$get_results(CACHE_TYPES[[jobs$kind[i]]], jobs$args[[i]])
+    o$cache <- if (!is.null(entry) && identical(entry, o$result)) "result" else entry
+    o
+  })
+  lapply(seq_along(idx), function(k) {
+    o <- got[[k]]
+    job <- jobs[idx[k]]
     entry <- if (identical(o$cache, "result")) o$result else o$cache
     if (!is.null(entry)) pipeline$add_results(CACHE_TYPES[[job$kind]], entry, job$args[[1]])
     o$cache <- NULL
     o
   })
+}
+
+# The cif_relatives calls, each on its own pipeline over `counts` (relatives_n.tsv), so none
+# reads another's cache: `split$runs` at a time in forks, or one at a time in the parent when
+# there is one run (Windows) or one call.
+run_relatives_jobs <- function(counts, jobs, split, stratify) {
+  pipeline_of <- function(i) relatives_pipeline(counts, jobs[i], stratify)
+  idx <- seq_len(nrow(jobs))
+  if (split$runs == 1 || length(idx) == 1) {
+    return(lapply(idx, function(i) parent_job(pipeline_of(i), jobs[i], split$total)))
+  }
+  in_forks(jobs, idx, split, function(i) run_job(pipeline_of(i), jobs[i]))
 }
 
 # Whether warning `w` came from mclapply, which warns, and goes on, when a worker returned no
@@ -210,22 +273,46 @@ read_cohort <- function(path, stratify) {
   fread(path, sep = "\t", colClasses = classes, na.strings = "NA")
 }
 
-run_epimight <- function(study_path, out, dir) {
-  inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
+read_relatives_n <- function(path, stratify) {
+  classes <- list(character = c("person_id", "trait", stratify),
+                  integer = c("trait_status", RELATIVES_N_COLUMNS), numeric = "trait_age")
+  fread(path, sep = "\t", colClasses = classes, na.strings = "NA")
+}
+
+# The analyses' calls on one pipeline over the cohort table and the pedigree, which live only
+# in this function, so they are freed before the cif_relatives calls.
+run_analysis_jobs <- function(out, inputs, jobs, split) {
   study <- inputs$study
-  options(pedigreegraph.progress = FALSE)
   cohort <- read_cohort(file.path(step_dir(out, "cohort"), "cohort.tsv"), study$stratify)
   pedigree <- inputs$pedigree[, .(person_id = id, mother_id = mother, father_id = father)]
-  started <- proc.time()[["elapsed"]]
   # rhh_sandwich: rg results also get rhh's pedigree-pair sandwich SE (rwaples/epimight#12).
   pipeline <- suppressWarnings(epimight::Pipeline$new(pool = cohort, pedigree = pedigree,
                                                       max_degree = study$max_degree,
                                                       rhh_sandwich = TRUE))
-  jobs <- plan_jobs(inputs$analyses, study$stratify)
+  run_jobs(pipeline, jobs, split)
+}
+
+run_epimight <- function(study_path, out, dir) {
+  inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
+  study <- inputs$study
+  options(pedigreegraph.progress = FALSE)
+  started <- proc.time()[["elapsed"]]
+  analysis_jobs <- plan_jobs(inputs$analyses, study$stratify)
+  relatives_jobs <- plan_relatives_jobs(inputs$analyses, study$stratify)
   split <- epimight_split(study)
-  cat(sprintf("epimight: %d calls, %d at a time, %d thread(s) each\n", nrow(jobs), split$runs,
+  cat(sprintf(paste("epimight: %d calls (%d of them CIFs with and without relatives), %d at a",
+                    "time, %d thread(s) each\n"),
+              nrow(analysis_jobs) + nrow(relatives_jobs), nrow(relatives_jobs), split$runs,
               split$threads))
-  ran <- run_jobs(pipeline, jobs, split)
+  ran <- run_analysis_jobs(out, inputs, analysis_jobs, split)
+  # The cif_relatives calls need none of the check's inputs; their forks start from a parent
+  # that holds only relatives_n.tsv and the results.
+  rm(inputs)
+  invisible(gc())
+  counts <- read_relatives_n(file.path(step_dir(out, "cohort"), "relatives_n.tsv"),
+                             study$stratify)
+  ran <- c(ran, run_relatives_jobs(counts, relatives_jobs, split, study$stratify))
+  jobs <- rbind(analysis_jobs, relatives_jobs)
   results <- stats::setNames(lapply(ran, `[[`, "result"), jobs$job)
   jobs[, `:=`(status = vapply(ran, `[[`, "", "status"),
               error = vapply(ran, `[[`, "", "error"),

@@ -1,5 +1,3 @@
-repo_file <- function(...) file.path(test_path(), "..", "..", "..", ...)
-
 test_that("the cohort table matches make_epimight_tte on every rule case", {
   study <- repo_file("selftest", "cohort_cases", "site.yaml")
   expected_path <- repo_file("selftest", "expected", "cohort_cases.tsv.gz")
@@ -202,6 +200,37 @@ test_that("only relatives with a trait-file row count", {
   expect_equal(nrow(cohort), 12L)
 })
 
+test_that("relatives_n counts every relationship, though the cohort table has the analyses' only", {
+  built <- build_cohort(check_fixture()$inputs)
+  expect_equal(unique(built$cohort$relatives_kind), "FS")
+  counts <- built$relatives_n
+  expect_equal(names(counts), c("person_id", "trait", "trait_status", "trait_age", "birth_year",
+                                RELATIVES_N_COLUMNS))
+  expect_equal(counts[, .(person_id, trait, trait_status, trait_age, birth_year, relatives_n_FS)],
+               built$cohort[, .(person_id, trait, trait_status, trait_age, birth_year,
+                                relatives_n_FS = relatives_n)])
+  # Each proband's three first cousins have rows; no parent, aunt or grandparent has one.
+  expect_equal(unique(counts$relatives_n_1C), 3L)
+  expect_equal(unique(counts[, c(relatives_n_PO, relatives_n_Av, relatives_n_1G)]), 0L)
+  # Coverage has a row for every relationship with a pair; the fixture has no half sibs.
+  expect_setequal(built$coverage$relationship, c("PO", "FS", "Av", "1G", "1C"))
+})
+
+test_that("relatives_n matches the cohort table's relatives_n for each of the eight", {
+  study <- repo_file("selftest", "cohort_cases", "site.yaml")
+  skip_if_not(file.exists(study), "not run from the repository")
+  inputs <- check_inputs(study, tempfile("check"), validate = skip_pedsum)$inputs
+  expect_setequal(inputs$analyses$relationship, RELATIONSHIPS$relationship)
+  built <- build_cohort(inputs)
+  proband <- c("person_id", "trait", "trait_status", "trait_age", inputs$study$stratify)
+  long <- melt(built$relatives_n, id.vars = proband, measure.vars = RELATIVES_N_COLUMNS,
+               variable.name = "relatives_kind", value.name = "relatives_n",
+               variable.factor = FALSE)
+  long[, relatives_kind := sub("^relatives_n_", "", relatives_kind)]
+  key <- c("trait", "relatives_kind", "person_id")
+  expect_equal(setkeyv(long, key), setkeyv(built$cohort[, names(long), with = FALSE], key))
+})
+
 test_that("relatives coverage counts a relative missing from the trait's own file", {
   inputs <- check_fixture(function(s) {
     s$trait_files$t2.tsv <- s$trait_files$t2.tsv[id != "c3"]
@@ -236,7 +265,7 @@ test_that("people with no trait-file row still link relatives (#1)", {
   expect_equal(of("Av")$relatives_n, rep(0L, 6))
   expect_equal(of("1G")$relatives_n, rep(0L, 6))
   # The coverage says so: each relationship's pairs and the relatives without a row.
-  coverage <- build_cohort(inputs)$coverage[trait == "t1"]
+  coverage <- build_cohort(inputs)$coverage[trait == "t1" & relationship %in% c("1C", "1G", "Av")]
   expect_equal(coverage$relationship, c("1C", "1G", "Av"))
   expect_equal(coverage$relative_birth_decade, c(1950L, 1900L, 1920L))
   expect_equal(coverage$pairs, c(18L, 12L, 6L))
@@ -301,11 +330,14 @@ test_that("the cohort step writes the half-sib pairs it kept and dropped, and ru
   expect_true(checked)
   finish_step(out, "check")
   dir <- begin_step(out, "cohort")
+  # Every half-sib relationship is built (for the CIFs with and without relatives), so pHS
+  # is reported too.
   expect_output(expect_true(run_cohort(path, out, dir)),
-                "half_sibs_need_both_parents true: HS 2 kept, 4 dropped; mHS 1 kept, 2 dropped")
+                paste("half_sibs_need_both_parents true: HS 2 kept, 4 dropped; mHS 1 kept,",
+                      "2 dropped; pHS 1 kept, 2 dropped"))
   expect_equal(fread(file.path(dir, "half_sib_pairs.tsv")),
-               data.table(relationship = c("HS", "mHS"), pairs_kept = c(2L, 1L),
-                          pairs_dropped = c(4L, 2L)))
+               data.table(relationship = c("HS", "mHS", "pHS"), pairs_kept = c(2L, 1L, 1L),
+                          pairs_dropped = c(4L, 2L, 2L)))
   # run.yaml as the tables step writes it, with no EPIMIGHT call and no result.
   inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
   epimight <- list(jobs = data.table(status = character(), sandwich_batch_size = integer(),
@@ -315,8 +347,9 @@ test_that("the cohort step writes the half-sib pairs it kept and dropped, and ru
   run <- yaml::yaml.load(yaml::as.yaml(run_record(out, inputs, epimight, tables)))
   expect_true(run$settings$half_sibs_need_both_parents)
   expect_equal(run$half_sib_pairs, list(HS = list(kept = 2L, dropped = 4L),
-                                        mHS = list(kept = 1L, dropped = 2L)))
+                                        mHS = list(kept = 1L, dropped = 2L),
+                                        pHS = list(kept = 1L, dropped = 2L)))
   # Off, the cohort keeps every pair.
   inputs$study$half_sibs_need_both_parents <- FALSE
-  expect_equal(build_cohort(inputs)$half_sibs$pairs_dropped, c(0L, 0L))
+  expect_equal(build_cohort(inputs)$half_sibs$pairs_dropped, c(0L, 0L, 0L))
 })

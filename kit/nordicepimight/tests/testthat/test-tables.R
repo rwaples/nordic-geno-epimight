@@ -280,6 +280,32 @@ test_that("a cross curve with no relatives row of an index trait proband is pred
   expect_true(grepl(STOP_MESSAGES[["no_proband_relative_rows"]], stop_text, fixed = TRUE))
 })
 
+test_that("a trait with no case is a predicted stop of its CIFs with and without relatives", {
+  inputs <- check_fixture(function(s) {
+    s$trait_files$t2.tsv[, status := 0]
+    s
+  })$inputs
+  stratify <- inputs$study$stratify
+  built <- build_cohort(inputs)
+  jobs <- plan_relatives_jobs(inputs$analyses, stratify)
+  ran <- NULL
+  utils::capture.output(ran <- run_relatives_jobs(
+    built$relatives_n, jobs, list(runs = 1L, threads = 1L, total = 1L), stratify
+  ))
+  jobs[, `:=`(status = vapply(ran, `[[`, "", "status"), error = vapply(ran, `[[`, "", "error"))]
+  expect_equal(jobs[status == "error", index_trait], rep("t2", nrow(RELATIONSHIPS)))
+  facts <- cohort_facts(built$cohort, stratify, plan_jobs(inputs$analyses, stratify))
+  out <- classify_jobs(jobs, facts, list(), stratify)
+  expect_equal(nrow(out$findings), 0)
+  expect_equal(unique(unlist(out$notes[jobs[index_trait == "t2", job]])), "no case of t2")
+  results <- stats::setNames(lapply(ran, `[[`, "result"), jobs$job)
+  rows <- relatives_cif_rows(jobs, results, stratify)
+  expect_equal(names(rows), cif_columns(stratify))
+  expect_equal(unique(rows[, .(analysis_id, index_trait, relatives_trait)]),
+               data.table(analysis_id = NA_character_, index_trait = "t1", relatives_trait = "t1"))
+  expect_setequal(rows$cohort, unname(RELATIVES_COHORTS))
+})
+
 test_that("a trait with no proband rows is EPIMIGHT's no-proband stop", {
   facts <- facts_of(10, 3)
   facts$curves <- facts$curves[0]

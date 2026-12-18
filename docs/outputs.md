@@ -13,10 +13,10 @@ before it is done, and rerunning a step deletes the output of every later step.
 | Step | Folder | What to look at |
 |---|---|---|
 | `check` | `out/1_check/` | `findings.tsv`: every problem with your inputs (below). `pedigree_coverage.tsv`: pedigree people with no trait row, per birth decade. `trait_population.tsv`: per trait file, its people, cases, competing events, censored and how many of the study population it lacks. `rg_population.tsv`: per rg pair, the people in each trait's file, in both, and only in the relatives trait's file. These three are written only when the check passes. `pedsum/`: pedsum's logs. `run.yaml`: what the check read |
-| `cohort` | `out/2_cohort/` | `cohort.tsv`: the **cohort table**, EPIMIGHT's input. `rules.tsv`: how many people each trait rule dropped or censored. `relatives_coverage.tsv`: per trait, relationship and the relative's birth decade, the pairs whose relative has no row in the trait's file and so never counts for it. `half_sib_pairs.tsv`: per half-sib relationship the analyses use (HS, mHS, pHS), the pairs kept and dropped by the plan's `half_sibs_need_both_parents` (none dropped when it is off) |
-| `epimight` | `out/3_epimight/` | `jobs.tsv`: each EPIMIGHT call's outcome, warnings and seconds |
+| `cohort` | `out/2_cohort/` | `cohort.tsv`: the **cohort table**, EPIMIGHT's input. `relatives_n.tsv`: one row per proband and trait, with the proband's outcome, strata and `relatives_n_<relationship>` for all eight relationships (relatives with a row in the trait's file, inside the relatives' window), from which the CIFs with and without relatives are drawn. `rules.tsv`: how many people each trait rule dropped or censored. `relatives_coverage.tsv`: per trait, relationship (all eight) and the relative's birth decade, the pairs whose relative has no row in the trait's file and so never counts for it. `half_sib_pairs.tsv`: per half-sib relationship (HS, mHS, pHS), the pairs kept and dropped by the plan's `half_sibs_need_both_parents` (none dropped when it is off) |
+| `epimight` | `out/3_epimight/` | `jobs.tsv`: each EPIMIGHT call's outcome, warnings and seconds, the analyses' calls first, then one `cif_relatives` call per trait and relationship |
 | `tables` | `out/` | `h2.tsv`, `rg.tsv`, `cif.tsv`, `cohort_summary.tsv`, `run.yaml` (below); `4_tables/tables.rds` has the unrounded values |
-| `report` | `out/report.html` | One page with every result and plot |
+| `report` | `out/report.html` | One page with every result and plot, including each trait's CIFs with and without relatives against its population curve and their ratio |
 | `export` | `out/6_export/` | The only folder you send (below) |
 
 Everything in `out/` except `6_export/` holds individual-level data or unsuppressed counts
@@ -30,7 +30,7 @@ Numbers are rounded to 6 significant digits.
 |---|---|---|
 | `h2.tsv` | analysis and **stratum**, plus a pooled row per analysis | h² with its sandwich SE and 95% interval, EPIMIGHT's own SE (`se_native`), the age the estimate is for, and a note |
 | `rg.tsv` | the same | rg with the same columns, plus `rhh` with its sandwich SE and 95% interval (`rhh_se_sandwich`, `rhh_l95_sandwich`, `rhh_u95_sandwich`) and EPIMIGHT's own SE (`rhh_se_native`), and the two h² values it uses |
-| `cif.tsv` | analysis, curve, stratum and age | The cumulative incidence (**CIF**) curves each analysis uses, with `cases`, the cumulative number of cases up to that age |
+| `cif.tsv` | analysis, curve, stratum and age | The cumulative incidence (**CIF**) curves each analysis uses, then each trait's CIFs with and without relatives, with `cases`, the cumulative number of cases up to that age |
 | `cohort_summary.tsv` | trait, relationship and stratum | Probands, cases, competing events, censored, probands with relatives and with affected relatives, relatives and affected relatives |
 | `run.yaml` | | How the run was made (below) |
 
@@ -70,6 +70,14 @@ Reading the estimate tables:
   `cross` (probands whose relative has the other trait, for rg). Each curve starts with a
   row at age 0, where its CIF is 0, and ends at its probands' last follow-up age, as
   `cmprsk::cuminc` lays out a curve.
+- After the analyses' curves, `cif.tsv` has two more for every trait and each of the eight
+  relationships: `with_relatives` (probands with at least one relative of the relationship
+  who has a row in the trait's file, inside the relatives' window) and `without_relatives`
+  (the other probands). They are the population curve's estimator over those two groups,
+  in the same strata, so their last rows' `cases` add up to the population curve's.
+  `relationship` names the relationship, `index_trait` and `relatives_trait` are both the
+  trait, and `analysis_id` is NA: they belong to no analysis. The report shows them against
+  the population curve, with the ratio of the two at the last age both curves have a row.
 
 ### run.yaml
 
@@ -98,7 +106,10 @@ image, ask for a clean one.
 - `run.yaml` names the input files without their paths and records what was suppressed.
 
 These rules are preliminary. Nothing yet covers small differences between neighbouring
-cells, such as one new case between two ages of a CIF curve. Before sending:
+cells, such as one new case between two ages of a CIF curve, or counts that add up across
+curves: a trait's `with_relatives` and `without_relatives` curves share out the population
+curve's cases, so a count suppressed in one of them can be found from the other two.
+Before sending:
 
 1. Open `6_export/report.html` and `6_export/cohort_summary.tsv` and look for anything
    your register's disclosure rules don't allow.

@@ -136,9 +136,10 @@ compare_estimates <- function(tables, expected_dir, analyses) {
 
 curve_keys <- c("cohort", "relationship", "index_trait", "relatives_trait", "birth_year")
 
+# The curves of the cohorts the expected file has (population, family_history, cross).
 compare_cif <- function(cif, expected_dir) {
-  cif <- unique(cif[, !"analysis_id"])
   expected <- fread(file.path(expected_dir, "cif.tsv"), colClasses = list(character = "birth_year"))
+  cif <- unique(cif[cohort %chin% unique(expected$cohort), !"analysis_id"])
   for (k in curve_keys) {
     set(cif, j = k, value = as.character(cif[[k]]))
     set(expected, j = k, value = as.character(expected[[k]]))
@@ -150,6 +151,39 @@ compare_cif <- function(cif, expected_dir) {
     compare_tables("toy: cif population", cif[cohort == "population"],
                    expected[cohort == "population"], key_age, c("cif", "se_native", "cases"))
   )
+}
+
+# Per trait, relationship and stratum, the cases at the last row of each curve, which counts
+# all of the curve's cases (a stratum with no case has no row: 0). The CIFs with and without
+# relatives must add up to the population CIF, and the with-relatives CIF must have the cases
+# of the probands whose relatives_n for the relationship is above 0 in relatives_n.tsv.
+check_relatives_cif <- function(cif, run_dir, stratify) {
+  counts <- read_relatives_n(file.path(step_dir(run_dir, "cohort"), "relatives_n.tsv"),
+                             stratify)
+  keys <- c("trait", stratify)
+  cells <- rbindlist(lapply(RELATIONSHIPS$relationship, function(rel) {
+    col <- paste0("relatives_n_", rel)
+    counts[, .(relationship = rel, counted = sum(trait_status == 1L & get(col) > 0L)), by = keys]
+  }))
+  last <- unique(cif[, !"analysis_id"])[, trait := index_trait]
+  last <- last[order(age), .(cases = cases[.N]), by = c("cohort", "relationship", keys)]
+  of <- function(curve) last[cohort == curve, !"cohort"]
+  cells[of("population")[, !"relationship"], on = keys, population := i.cases]
+  cells[of(RELATIVES_COHORTS[["with"]]), on = c("relationship", keys), with_relatives := i.cases]
+  cells[of(RELATIVES_COHORTS[["without"]]), on = c("relationship", keys),
+        without_relatives := i.cases]
+  for (col in c("population", RELATIVES_COHORTS)) set(cells, which(is.na(cells[[col]])), col, 0)
+  differ <- function(a, b) sum(abs(a - b) > 1e-9)
+  split_off <- differ(cells$with_relatives + cells$without_relatives, cells$population)
+  count_off <- differ(cells$with_relatives, cells$counted)
+  outside <- nrow(last[cohort %chin% RELATIVES_COHORTS][!cells, on = c("relationship", keys)])
+  ok <- nrow(cells) > 0 && split_off == 0 && count_off == 0 && outside == 0
+  item("toy: CIFs with and without relatives split the population CIF's cases",
+       if (ok) "PASS" else "FAIL",
+       sprintf(paste("%d trait x relationship x stratum cells; with + without differs from the",
+                     "population in %d, with from relatives_n.tsv's cases in %d; %d curve strata",
+                     "outside them"),
+               nrow(cells), split_off, count_off, outside))
 }
 
 check_ids <- function(run_dir) {
@@ -284,10 +318,12 @@ run_selftest <- function(out, selftest = "kit/selftest") {
                 sprintf("the study run exited %d", status))
   if (status == 0) {
     tables <- readRDS(file.path(step_dir(run_dir, "tables"), "tables.rds"))
-    analyses <- readRDS(file.path(step_dir(run_dir, "check"), "inputs.rds"))$analyses
+    inputs <- readRDS(file.path(step_dir(run_dir, "check"), "inputs.rds"))
     expected_dir <- file.path(selftest, "expected")
-    items <- rbind(items, compare_estimates(tables, expected_dir, analyses),
-                   compare_cif(tables$cif[analysis_id != UNESTIMABLE$analysis_id], expected_dir),
+    items <- rbind(items, compare_estimates(tables, expected_dir, inputs$analyses),
+                   compare_cif(tables$cif[!(analysis_id %chin% UNESTIMABLE$analysis_id)],
+                               expected_dir),
+                   check_relatives_cif(tables$cif, run_dir, inputs$study$stratify),
                    check_ids(run_dir),
                    check_unestimable(tables), check_table_end(tables), check_export(run_dir))
   }

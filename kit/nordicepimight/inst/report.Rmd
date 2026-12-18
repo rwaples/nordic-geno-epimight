@@ -86,6 +86,26 @@ for (k in seq_len(nrow(analyses))) {
 }
 ```
 
+# CIF with and without relatives
+
+Each trait's cumulative incidence among probands with at least one relative of the
+relationship who has a row in the trait's file (with relatives) and among those with none
+(without relatives), against its population curve. The table gives both at the last age the
+two curves share, and their ratio, NA when the without-relatives CIF is 0 there.
+
+```{r relatives-cif, results = "asis", fig.height = 5}
+relatives_traits <- sort(unique(cif[is.na(analysis_id), index_trait]))
+if (length(relatives_traits) == 0) cat("No curves.\n")
+for (t in relatives_traits) {
+  heading(2, t)
+  print(plot_relatives_cif(cif, t, stratify))
+  ends <- relatives_cif_ratio(cif, t, stratify)
+  table_of(ends[, .(relationship, stratum = stratum_label(ends, stratify), age,
+                    cif_with = signif(cif_with, 3), cif_without = signif(cif_without, 3),
+                    ratio = signif(ratio, 3))])
+}
+```
+
 # h² by trait
 
 ```{r h2-forests, results = "asis", fig.height = 3.6}

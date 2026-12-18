@@ -5,7 +5,8 @@
 #
 # A count from 1 to `export_min_count` (5 by default, as R/Summarise_incidence.R does) is
 # suppressed. No rule yet covers counts that can be derived from neighbouring cells, such as
-# the increment between two CIF ages.
+# the increment between two CIF ages, or from curves that add up: a trait's with-relatives
+# and without-relatives cases sum to its population curve's.
 
 EXPORT_TABLES <- c("h2.tsv", "rg.tsv", "cif.tsv", "cohort_summary.tsv")
 SUMMARY_COUNTS <- c("probands", "cases", "competing", "censored", "with_relatives",

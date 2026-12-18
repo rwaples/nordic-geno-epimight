@@ -68,6 +68,9 @@ write_fixture <- function(edit = identity) {
   file.path(dir, "site.yaml")
 }
 
+# A file of the kit checkout (kit/...), for the tests that read the self-test's inputs.
+repo_file <- function(...) file.path(test_path(), "..", "..", "..", ...)
+
 # pedsum takes a few seconds per run, so only the tests about the pedigree run it. The
 # others read the fixture's pedigree as pedsum writes it when it finds nothing.
 skip_pedsum <- function(path, dir, ...) {
