@@ -45,7 +45,8 @@ pair_coverage <- function(p, has_row, decade, relationship) {
 # relationship, so the whole table, the probands times the traits times the relationships,
 # is never in memory. Parts come in the table's order: by trait, relationship and
 # person_id, each sorted as data.table sorts text (C locale). People are counted by their
-# pedigree row. Returns list(rules_log, coverage).
+# pedigree row. Returns list(rules_log, coverage, half_sibs), half_sibs as relative_pairs
+# gives it.
 cohort_parts <- function(inputs, each) {
   study <- inputs$study
   used <- unique(c(inputs$analyses$trait, inputs$analyses$relatives_trait))
@@ -53,7 +54,8 @@ cohort_parts <- function(inputs, each) {
   relationships <- sort(unique(inputs$analyses$relationship), method = "radix")
   pedigree <- inputs$pedigree
   n <- nrow(pedigree)
-  pairs <- relative_pairs(pedigree, relationships)
+  related <- relative_pairs(pedigree, relationships, study$half_sibs_need_both_parents)
+  pairs <- related$pairs
   windows <- relatives_window(traits, relationships, inputs$relative_windows)
   decade <- data.table::year(pedigree$birth_date) %/% 10L * 10L
   # A trait file's rows with each person's pedigree row and birth date.
@@ -94,11 +96,12 @@ cohort_parts <- function(inputs, each) {
     logs[[def$trait]] <- ruled$log[, trait := def$trait]
   }
   list(rules_log = rbindlist(logs[traits$trait]),
-       coverage = setcolorder(rbindlist(coverage[traits$trait]), "trait"))
+       coverage = setcolorder(rbindlist(coverage[traits$trait]), "trait"),
+       half_sibs = related$half_sibs)
 }
 
 # The whole cohort table in memory, for the tests and the self-test: list(cohort, rules_log,
-# coverage). The cohort step writes the parts as they come instead (run_cohort).
+# coverage, half_sibs). The cohort step writes the parts as they come instead (run_cohort).
 build_cohort <- function(inputs) {
   parts <- list()
   built <- cohort_parts(inputs, function(part) parts[[length(parts) + 1L]] <<- part)
@@ -134,6 +137,7 @@ run_cohort <- function(study_path, out, dir) {
   fwrite(built$rules_log, file.path(dir, "rules.tsv"), sep = "\t")
   fwrite(built$coverage, file.path(dir, "relatives_coverage.tsv"), sep = "\t", na = "NA",
          quote = FALSE)
+  fwrite(built$half_sibs, file.path(dir, "half_sib_pairs.tsv"), sep = "\t")
   if (length(empty) > 0) {
     unlink(path)
     findings <- finding("trait_no_probands", "no probands are left after the trait's rules",
@@ -153,5 +157,13 @@ run_cohort <- function(study_path, out, dir) {
               paste(sprintf("%s %d of %d", lost$relationship, lost$lost, lost$pairs),
                     collapse = ", "),
               file.path(dir, "relatives_coverage.tsv")))
+  half <- built$half_sibs
+  if (nrow(half) > 0) {
+    cat(sprintf("cohort: half-sib pairs with half_sibs_need_both_parents %s: %s (in %s)\n",
+                tolower(inputs$study$half_sibs_need_both_parents),
+                paste(sprintf("%s %d kept, %d dropped", half$relationship, half$pairs_kept,
+                              half$pairs_dropped), collapse = "; "),
+                file.path(dir, "half_sib_pairs.tsv")))
+  }
   TRUE
 }

@@ -8,3 +8,4 @@ stratify: [birth_year]
 birth_year_bin: 5
 max_degree: 3
 export_min_count: 5
+half_sibs_need_both_parents: true

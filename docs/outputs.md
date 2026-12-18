@@ -13,7 +13,7 @@ before it is done, and rerunning a step deletes the output of every later step.
 | Step | Folder | What to look at |
 |---|---|---|
 | `check` | `out/1_check/` | `findings.tsv`: every problem with your inputs (below). `pedigree_coverage.tsv`: pedigree people with no trait row, per birth decade. `trait_population.tsv`: per trait file, its people, cases, competing events, censored and how many of the study population it lacks. `rg_population.tsv`: per rg pair, the people in each trait's file, in both, and only in the relatives trait's file. These three are written only when the check passes. `pedsum/`: pedsum's logs. `run.yaml`: what the check read |
-| `cohort` | `out/2_cohort/` | `cohort.tsv`: the **cohort table**, EPIMIGHT's input. `rules.tsv`: how many people each trait rule dropped or censored. `relatives_coverage.tsv`: per trait, relationship and the relative's birth decade, the pairs whose relative has no row in the trait's file and so never counts for it |
+| `cohort` | `out/2_cohort/` | `cohort.tsv`: the **cohort table**, EPIMIGHT's input. `rules.tsv`: how many people each trait rule dropped or censored. `relatives_coverage.tsv`: per trait, relationship and the relative's birth decade, the pairs whose relative has no row in the trait's file and so never counts for it. `half_sib_pairs.tsv`: per half-sib relationship the analyses use (HS, mHS, pHS), the pairs kept and dropped by the plan's `half_sibs_need_both_parents` (none dropped when it is off) |
 | `epimight` | `out/3_epimight/` | `jobs.tsv`: each EPIMIGHT call's outcome, warnings and seconds |
 | `tables` | `out/` | `h2.tsv`, `rg.tsv`, `cif.tsv`, `cohort_summary.tsv`, `run.yaml` (below); `4_tables/tables.rds` has the unrounded values |
 | `report` | `out/report.html` | One page with every result and plot |
@@ -75,9 +75,10 @@ Reading the estimate tables:
 
 `out/run.yaml` records the site, the plan's checksum (two sites ran the same plan when
 these match), the kit's version and commit, the EPIMIGHT and pedigreegraph versions, a
-checksum of every input file, the settings, the analyses, the study-population size,
-warnings, EPIMIGHT call counts and run time (`epimight: wall_seconds`), and the row count
-of each output.
+checksum of every input file, the settings (including `half_sibs_need_both_parents`), the
+analyses, the study-population size, the half-sib pairs kept and dropped per relationship
+(`half_sib_pairs`, from `2_cohort/half_sib_pairs.tsv`), warnings, EPIMIGHT call counts and
+run time (`epimight: wall_seconds`), and the row count of each output.
 
 A kit `version` ending in `-dirty` means the kit was built from changed files: in a
 checkout, files under `kit/` had uncommitted changes when `pixi run setup` ran; in an

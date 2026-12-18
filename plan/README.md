@@ -38,6 +38,7 @@ stratify: [birth_year]                   # pedigree columns, or birth_year
 birth_year_bin: 5                        # default 1
 max_degree: 3                            # 1 to 5, default 3
 export_min_count: 5                      # default 5
+half_sibs_need_both_parents: true        # true or false, default true
 ```
 
 EPIMIGHT estimates each stratum separately and then pools them. `birth_year` is the year
@@ -46,6 +47,14 @@ of `birth_date`, grouped into `birth_year_bin`-year bins named by their first ye
 `max_degree` sets which relative pairs enter the sandwich SE (see the
 [glossary](../docs/glossary.md)). It must reach the furthest
 relationship analysed: 1 for PO and FS, 2 for HS, mHS, pHS, Av and 1G, 3 for 1C.
+
+`half_sibs_need_both_parents: true` counts two people as half siblings (`HS`, `mHS`,
+`pHS`) only when each has a known mother and a known father (a parent with a row in the
+pedigree file). Two children of one mother whose fathers are unknown may be full siblings;
+without the rule they count as maternal half siblings. The cohort step writes the pairs it
+kept and dropped to `2_cohort/half_sib_pairs.tsv`, and `run.yaml` records them, so sites
+can compare. `false` keeps every pair. [ADR 0003](../docs/adr/0003-relatives-counted-by-pedigree-role.md)
+gives the reasons.
 
 ## traits.tsv
 
@@ -104,8 +113,8 @@ direction, so list both rows if you want both.
 |---|---|---|
 | `PO` | parents | 0.5 |
 | `FS` | full siblings, except members of one multiple birth not known to differ in sex | 0.5 |
-| `HS` | half siblings | 0.25 |
-| `mHS`, `pHS` | maternal or paternal half siblings | 0.25 |
+| `HS` | half siblings, both with a known mother and father (`half_sibs_need_both_parents`) | 0.25 |
+| `mHS`, `pHS` | maternal or paternal half siblings, under the same rule | 0.25 |
 | `Av` | aunts and uncles | 0.25 |
 | `1G` | grandparents | 0.25 |
 | `1C` | first cousins | 0.125 |

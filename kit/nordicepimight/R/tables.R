@@ -541,6 +541,7 @@ run_tables <- function(study_path, out, dir) {
 run_record <- function(out, inputs, epimight, tables) {
   check <- yaml::read_yaml(file.path(step_dir(out, "check"), "run.yaml"))
   check_findings <- fread(file.path(step_dir(out, "check"), "findings.tsv"))
+  half_sibs <- fread(file.path(step_dir(out, "cohort"), "half_sib_pairs.tsv"))
   jobs <- epimight$jobs
   study <- inputs$study
   count <- function(d, estimate) list(rows = nrow(d), estimated = sum(is.finite(d[[estimate]])))
@@ -555,6 +556,7 @@ run_record <- function(out, inputs, epimight, tables) {
     settings = list(
       stratify = study$stratify, birth_year_bin = study$birth_year_bin,
       study_end = format(study$study_end), max_degree = study$max_degree,
+      half_sibs_need_both_parents = study$half_sibs_need_both_parents,
       threads = study$threads,
       epimight_runs = epimight$split$runs, epimight_threads_per_run = epimight$split$threads,
       multiple_births = multiple_birth_source(study$multiple_birth_column)$description,
@@ -563,6 +565,9 @@ run_record <- function(out, inputs, epimight, tables) {
     ),
     analyses = lapply(seq_len(nrow(inputs$analyses)), function(k) as.list(inputs$analyses[k])),
     population = length(inputs$population),
+    half_sib_pairs = stats::setNames(lapply(seq_len(nrow(half_sibs)), function(k) {
+      list(kept = half_sibs$pairs_kept[k], dropped = half_sibs$pairs_dropped[k])
+    }), half_sibs$relationship),
     warnings = lapply(split(check_findings[severity == "WARN"], by = "code"), function(f) {
       list(count = sum(f$count), message = f$message[1])
     }),

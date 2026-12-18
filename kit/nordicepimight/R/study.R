@@ -8,7 +8,7 @@ SITE_REQUIRED <- c("site", "plan", "data_folder", "pedigree_path", "study_end")
 SITE_DEFAULTS <- list(threads = 1L, epimight_runs = 4L, multiple_birth_column = NULL)
 PLAN_REQUIRED <- c("traits", "analyses", "stratify")
 PLAN_DEFAULTS <- list(relative_windows = NULL, birth_year_bin = 1L, max_degree = 3L,
-                      export_min_count = 5L)
+                      export_min_count = 5L, half_sibs_need_both_parents = TRUE)
 LIMITS <- list(threads = c(1, 1024), epimight_runs = c(1, 1024), birth_year_bin = c(1, 200),
                max_degree = c(1, 5), export_min_count = c(1, 100))
 
@@ -182,5 +182,13 @@ read_study <- function(path) {
     }
     study[[key]] <- value
   }
+  rule <- study$half_sibs_need_both_parents %||% defaults$half_sibs_need_both_parents
+  if (!isTRUE(rule) && !isFALSE(rule)) {
+    bad <- finding("config_value_invalid", "half_sibs_need_both_parents must be true or false",
+                   study$plan_path, sprintf("half_sibs_need_both_parents: %s", format(rule)))
+    findings <- c(findings, list(bad))
+    rule <- defaults$half_sibs_need_both_parents
+  }
+  study$half_sibs_need_both_parents <- rule
   list(study = study, findings = collect(findings))
 }

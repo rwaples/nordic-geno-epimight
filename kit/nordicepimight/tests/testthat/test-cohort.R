@@ -98,7 +98,7 @@ relatives_of <- function(pairs, ids, person, rel) {
 
 test_that("vertical relationships count only the person's elders", {
   p <- fixture_spec()$pedigree[, multiple_birth_set := NA_character_]
-  pairs <- relative_pairs(p, c("PO", "Av", "1G", "FS", "1C"))
+  pairs <- relative_pairs(p, c("PO", "Av", "1G", "FS", "1C"), TRUE)$pairs
   of <- function(person, rel) relatives_of(pairs, p$id, person, rel)
   expect_equal(of("c1", "PO"), c("p1", "p2"))
   expect_equal(of("p1", "PO"), c("gp1", "gp2"))
@@ -114,21 +114,66 @@ test_that("vertical relationships count only the person's elders", {
 test_that("same-sex members of one multiple-birth set are not each other's FS", {
   # Triplets c1 (M), c2 (F), c3 (M); twins c4 (F), c5 (M); c6 (F) a single birth.
   p <- fixture_spec()$pedigree[, multiple_birth_set := c(rep(NA, 6), "1", "1", "1", "2", "2", NA)]
-  pairs <- relative_pairs(p, c("FS", "1C"))
+  pairs <- relative_pairs(p, c("FS", "1C"), TRUE)$pairs
   of <- function(person, rel) relatives_of(pairs, p$id, person, rel)
   expect_equal(of("c1", "FS"), "c2")
   expect_equal(of("c2", "FS"), c("c1", "c3"))
   expect_equal(of("c4", "FS"), c("c5", "c6"))
   expect_equal(of("c6", "FS"), c("c4", "c5"))
   expect_equal(of("c1", "1C"), c("c4", "c5", "c6"))
-  expect_error(relative_pairs(fixture_spec()$pedigree, "FS"), "rerun the check step")
+  expect_error(relative_pairs(fixture_spec()$pedigree, "FS", TRUE), "rerun the check step")
 })
 
 test_that("a multiple-birth pair with an unknown sex is not FS", {
   p <- fixture_spec()$pedigree[, multiple_birth_set := c(rep(NA, 9), "2", "2", NA)]
   p[id == "c5", sex := 0]
-  pairs <- relative_pairs(p, "FS")
+  pairs <- relative_pairs(p, "FS", TRUE)$pairs
   expect_equal(relatives_of(pairs, p$id, "c4", "FS"), "c6")
+})
+
+# Three mothers with two children each: by two known fathers, by a known and an unknown
+# father, and by two unknown fathers; and the same through three fathers. Every known
+# parent has a row.
+half_sib_families <- function() {
+  data.table(
+    id = c("mum_known", "mum_one", "mum_none", "dad_k1", "dad_k2", "dad_o",
+           "mat_known1", "mat_known2", "mat_one1", "mat_one2", "mat_none1", "mat_none2",
+           "dad_known", "dad_one", "dad_none", "mum_k1", "mum_k2", "mum_o",
+           "pat_known1", "pat_known2", "pat_one1", "pat_one2", "pat_none1", "pat_none2"),
+    mother = c(rep(NA, 6), rep(c("mum_known", "mum_one", "mum_none"), each = 2),
+               rep(NA, 6), "mum_k1", "mum_k2", "mum_o", NA, NA, NA),
+    father = c(rep(NA, 6), "dad_k1", "dad_k2", "dad_o", NA, NA, NA,
+               rep(NA, 6), rep(c("dad_known", "dad_one", "dad_none"), each = 2)),
+    sex = c(2, 2, 2, 1, 1, 1, rep(1:2, 3), 1, 1, 1, 2, 2, 2, rep(1:2, 3)),
+    birth_date = rep(c(rep("1930-06-01", 6), rep(c("1960-03-01", "1963-03-01"), 3)), 2)
+  )
+}
+# Each pair of one relationship once, as "a-b" with the two ids in order.
+pair_names <- function(related, ids, rel) {
+  p <- related$pairs[[rel]]
+  a <- ids[p$person]
+  b <- ids[p$relative]
+  sort(unique(paste(pmin(a, b), pmax(a, b), sep = "-")))
+}
+
+test_that("half sibs count only when both have a known mother and father, unless turned off", {
+  p <- half_sib_families()[, multiple_birth_set := NA_character_]
+  rels <- c("HS", "mHS", "pHS")
+  maternal <- c("mat_known1-mat_known2", "mat_one1-mat_one2", "mat_none1-mat_none2")
+  paternal <- gsub("mat_", "pat_", maternal)
+  on <- relative_pairs(p, rels, TRUE)
+  expect_equal(pair_names(on, p$id, "mHS"), maternal[1])
+  expect_equal(pair_names(on, p$id, "pHS"), paternal[1])
+  expect_equal(pair_names(on, p$id, "HS"), sort(c(maternal[1], paternal[1])))
+  expect_equal(on$half_sibs, data.table(relationship = rels, pairs_kept = c(2L, 1L, 1L),
+                                        pairs_dropped = c(4L, 2L, 2L)))
+  off <- relative_pairs(p, rels, FALSE)
+  expect_equal(pair_names(off, p$id, "mHS"), sort(maternal))
+  expect_equal(pair_names(off, p$id, "pHS"), sort(paternal))
+  expect_equal(pair_names(off, p$id, "HS"), sort(c(maternal, paternal)))
+  expect_equal(off$half_sibs, data.table(relationship = rels, pairs_kept = c(6L, 3L, 3L),
+                                         pairs_dropped = 0L))
+  expect_equal(nrow(relative_pairs(p, "FS", TRUE)$half_sibs), 0L)
 })
 
 test_that("pedsum finds a twin pair and a triplet set, and the cohort keeps them as probands", {
@@ -184,7 +229,7 @@ test_that("people with no trait-file row still link relatives (#1)", {
   expect_equal(of("1C")$relatives_n, rep(3L, 6))
   expect_equal(of("1C")$relatives_n_trait, rep(1L, 6))
   # The aunts, uncles and grandparents are found but have no row, so none count.
-  pairs <- relative_pairs(inputs$pedigree, c("Av", "1G"))
+  pairs <- relative_pairs(inputs$pedigree, c("Av", "1G"), TRUE)$pairs
   ids <- inputs$pedigree$id
   expect_setequal(c(relatives_of(pairs, ids, "c1", "Av"), relatives_of(pairs, ids, "c1", "1G")),
                   c("p3", "gp1", "gp2"))
@@ -241,4 +286,37 @@ test_that("the cohort step writes the table part by part, as one sorted table", 
   expect_equal(readLines(file.path(dir, "cohort.tsv")), lines_of(cohort, quote = FALSE))
   expect_equal(readLines(file.path(dir, "cohort_summary.tsv")),
                lines_of(cohort_summary(cohort, "birth_year")))
+})
+
+test_that("the cohort step writes the half-sib pairs it kept and dropped, and run.yaml has them", {
+  path <- write_fixture(function(s) {
+    s$pedigree <- rbind(s$pedigree, half_sib_families())
+    s$analyses <- data.table(analysis_id = c("h2_t1_HS", "h2_t1_mHS"), analysis = "h2",
+                             trait = "t1", relatives_trait = "t1", relationship = c("HS", "mHS"))
+    s
+  })
+  out <- tempfile("out")
+  dir <- begin_step(out, "check")
+  capture.output(checked <- run_check(path, out, dir, validate = skip_pedsum))
+  expect_true(checked)
+  finish_step(out, "check")
+  dir <- begin_step(out, "cohort")
+  expect_output(expect_true(run_cohort(path, out, dir)),
+                "half_sibs_need_both_parents true: HS 2 kept, 4 dropped; mHS 1 kept, 2 dropped")
+  expect_equal(fread(file.path(dir, "half_sib_pairs.tsv")),
+               data.table(relationship = c("HS", "mHS"), pairs_kept = c(2L, 1L),
+                          pairs_dropped = c(4L, 2L)))
+  # run.yaml as the tables step writes it, with no EPIMIGHT call and no result.
+  inputs <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))
+  epimight <- list(jobs = data.table(status = character(), sandwich_batch_size = integer(),
+                                     sandwich_passes = integer()), wall_seconds = 0)
+  tables <- list(h2 = data.table(h2 = numeric()), rg = data.table(rg = numeric()),
+                 cif = data.table())
+  run <- yaml::yaml.load(yaml::as.yaml(run_record(out, inputs, epimight, tables)))
+  expect_true(run$settings$half_sibs_need_both_parents)
+  expect_equal(run$half_sib_pairs, list(HS = list(kept = 2L, dropped = 4L),
+                                        mHS = list(kept = 1L, dropped = 2L)))
+  # Off, the cohort keeps every pair.
+  inputs$study$half_sibs_need_both_parents <- FALSE
+  expect_equal(build_cohort(inputs)$half_sibs$pairs_dropped, c(0L, 0L))
 })

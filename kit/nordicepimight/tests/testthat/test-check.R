@@ -603,13 +603,28 @@ test_that("an invalid setting stops the run and is replaced by its default", {
   expect_contains(codes(result, "STOP"), "config_value_invalid")
   study <- read_study(write_fixture(function(s) {
     s$plan$max_degree <- 9L
+    s$plan$half_sibs_need_both_parents <- "maybe"
     s$site$multiple_birth_column <- c("delivery", "twin")
     s
   }))
   expect_equal(study$study$max_degree, 3L)
+  expect_true(study$study$half_sibs_need_both_parents)
   expect_null(study$study$multiple_birth_column)
   expect_match(study$findings$message, "multiple_birth_column must be one column name",
                all = FALSE)
+  rule <- study$findings[examples == "half_sibs_need_both_parents: maybe"]
+  expect_equal(rule$code, "config_value_invalid")
+  expect_match(rule$file, "plan\\.yaml$")
+})
+
+test_that("half_sibs_need_both_parents is on unless the plan says false", {
+  expect_true(read_study(write_fixture())$study$half_sibs_need_both_parents)
+  off <- read_study(write_fixture(function(s) {
+    s$plan$half_sibs_need_both_parents <- FALSE
+    s
+  }))
+  expect_false(off$study$half_sibs_need_both_parents)
+  expect_equal(nrow(off$findings), 0)
 })
 
 test_that("a missing birth_date is one stop that names the pedigree file", {

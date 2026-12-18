@@ -52,6 +52,10 @@ _Avoid_: pedigree_summary.py (its old name)
 **Founder row**:
 A row pedsum adds to the pedigree for a parent who has no row of their own, with unknown parents and no birth date.
 
+**Known parent**:
+A mother or father with a row in the pedigree file. After step 0 every parent given by an id has one, a founder row if nothing else; a parent recorded as missing (`NA`, `-1` or the site's missing-parent token) is unknown.
+_Avoid_: recorded parent, non-missing parent
+
 **Proband**:
 A person whose own outcome is analysed, with their relatives' outcomes as family history. Everyone with a row in a trait's file is a proband for that trait, unless the trait's rules drop them. In the output tables the proband's trait is the `index_trait` (or `trait`).
 _Avoid_: index person, case (a case is a proband with status 1)
@@ -77,7 +81,7 @@ One group of the study population by the plan's `stratify` columns, such as a `b
 _Avoid_: batch, cohort
 
 **Relationship**:
-One of eight fixed kinds of relative (PO, FS, HS, mHS, pHS, Av, 1G, 1C), each with a fixed relatedness.
+One of eight fixed kinds of relative (PO, FS, HS, mHS, pHS, Av, 1G, 1C), each with a fixed relatedness. While the plan's `half_sibs_need_both_parents` is on (the default), HS, mHS and pHS count a pair only when both people have a known mother and a known father (**Known parent**), since an unknown parent can hide a full sib (ADR 0003).
 _Avoid_: relationship kind; `relatives_kind` is EPIMIGHT's column name for it, kept in `cohort.tsv` and `cohort_summary.tsv`
 
 **h², rg, CIF**:
