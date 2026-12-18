@@ -211,6 +211,16 @@ trait_rule_cases <- list(
   }
 )
 
+test_that("a stratify column named like a column of the kit's tables stops the check", {
+  result <- check_fixture(function(s) {
+    s$plan$stratify <- list("birth_year", "cohort")
+    s
+  })
+  stop <- result$findings[code == "stratify_invalid"]
+  expect_equal(stop$severity, "STOP")
+  expect_equal(stop$examples, "cohort")
+})
+
 pedsum_cases <- "pedigree_invalid"
 for (code in names(cases)) {
   local({

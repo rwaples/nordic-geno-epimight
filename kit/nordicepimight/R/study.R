@@ -109,10 +109,17 @@ stratify_finding <- function(stratify, source) {
   s <- stratify
   ok <- is.character(s) && length(s) > 0 && !anyNA(s) && all(s != "") && !anyDuplicated(s)
   if (!ok) {
-    finding("stratify_invalid",
-            "stratify must list one or more distinct pedigree columns (or birth_year)", source,
-            format(s))
+    return(finding("stratify_invalid",
+                   "stratify must list one or more distinct pedigree columns (or birth_year)",
+                   source, format(s)))
   }
+  # The kit's own columns in the tables that also carry the stratify columns: a stratify
+  # column of the same name would be read as the kit's, or the kit's as it.
+  kit_columns <- c(COHORT_COLUMNS, RELATIVES_N_COLUMNS, SUMMARY_COUNTS, h2_columns(NULL),
+                   rg_columns(NULL), cif_columns(NULL))
+  flag(s %chin% kit_columns, "stratify_invalid",
+       "a stratify column has the name of a column of the kit's own tables; rename it",
+       source, s)
 }
 
 # Reads the site file and the plan it names. Returns list(study, findings); study is NULL when
