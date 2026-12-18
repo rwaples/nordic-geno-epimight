@@ -7,11 +7,17 @@ test_that("the initial and complete plans share every setting but the analyses",
   expect_equal(initial[names(initial) != "analyses"], complete[names(complete) != "analyses"])
 })
 
-test_that("both analysis lists pass the checks, and the initial is part of the complete", {
+test_that("both analysis lists pass the checks, cover FS, HS, mHS, pHS and PO, and nest", {
   skip_if_not(dir.exists(plan_dir), "not run from the repository")
   traits <- read_traits(file.path(plan_dir, "traits.tsv"), plan_dir)$table
   lists <- lapply(c(initial = "analyses_initial.tsv", complete = "analyses_complete.tsv"),
                   function(f) read_analyses(file.path(plan_dir, f), traits, 3L))
-  for (l in lists) expect_equal(nrow(l$findings), 0)
+  each_relationship <- sort(c("FS", "HS", "mHS", "pHS", "PO"))
+  for (l in lists) {
+    expect_equal(nrow(l$findings), 0)
+    groups <- l$table[, .(complete = identical(sort(relationship), each_relationship)),
+                      by = .(analysis, trait, relatives_trait)]
+    expect_equal(groups[!(complete), paste(analysis, trait, relatives_trait)], character())
+  }
   expect_true(all(lists$initial$table$analysis_id %in% lists$complete$table$analysis_id))
 })

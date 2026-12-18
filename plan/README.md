@@ -12,8 +12,9 @@ There are two plans over the same traits and settings. Run the initial analysis 
 | `complete.yaml` | `analyses_complete.tsv` | every trait | every pair of traits |
 
 Every rg is listed in both directions, and every analysis uses full siblings (FS), half
-siblings (HS) and parents (PO). The initial plan has 57 h² and 480 rg analyses; the
-complete one 57 h² and 1,026 rg analyses.
+siblings of either kind (HS), maternal half siblings (mHS), paternal half siblings (pHS)
+and parents (PO). The initial plan has 95 h² and 800 rg analyses; the complete one 95 h²
+and 1,710 rg analyses.
 
 **These plans are preliminary.**
 
