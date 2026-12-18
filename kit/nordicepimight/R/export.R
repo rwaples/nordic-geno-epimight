@@ -4,9 +4,10 @@
 # inputs.rds, pedsum's output, the check findings with their example ids) never go there.
 #
 # A count from 1 to `export_min_count` (5 by default, as R/Summarise_incidence.R does) is
-# suppressed. No rule yet covers counts that can be derived from neighbouring cells, such as
-# the increment between two CIF ages, or from curves that add up: a trait's with-relatives
-# and without-relatives cases sum to its population curve's.
+# suppressed, and so are counts that add up to one that is not: the outcomes of a summary
+# row, and a trait's CIFs with and without relatives, whose cases sum to its population
+# curve's. No rule yet covers counts that can be derived from neighbouring cells, such as the
+# increment between two CIF ages.
 
 EXPORT_TABLES <- c("h2.tsv", "rg.tsv", "cif.tsv", "cohort_summary.tsv")
 SUMMARY_COUNTS <- c("probands", "cases", "competing", "censored", "with_relatives",
@@ -29,9 +30,35 @@ suppress_summary <- function(summary, min_count) {
   list(table = d, hidden = hidden)
 }
 
-# cif.tsv without the rows whose cumulative cases are from 1 to min_count.
-suppress_cif <- function(cif, min_count) {
+# The first age from which a curve's cumulative cases are never from 1 to min_count again:
+# -Inf for a curve with no cases, Inf for one that ends with min_count or fewer.
+safe_from <- function(age, cases, min_count) {
+  total <- max(cases, na.rm = TRUE)
+  if (total == 0) {
+    return(-Inf)
+  }
+  if (total <= min_count) {
+    return(Inf)
+  }
+  as.numeric(min(age[which(cases > min_count)]))
+}
+
+# cif.tsv without the rows whose cumulative cases are from 1 to min_count. A trait's CIFs
+# with and without relatives split its population curve's cases, so one's small count would
+# be the population's less the other's. In each trait, relationship and stratum, both also
+# lose every row before the first age at which both have more than min_count cases, and all
+# their rows when one never does: before that age neither count is shown, from it neither
+# is small.
+suppress_cif <- function(cif, min_count, stratify) {
   drop <- small(cif$cases, min_count)
+  relatives <- which(cif$cohort %chin% RELATIVES_COHORTS)
+  if (length(relatives) > 0) {
+    keys <- c("index_trait", "relationship", stratify)
+    curves <- cif[relatives, c(keys, "cohort", "age", "cases"), with = FALSE]
+    starts <- curves[, .(from = safe_from(age, cases, min_count)), by = c(keys, "cohort")]
+    starts <- starts[, .(from = max(from)), by = keys]
+    drop[relatives[curves$age < starts[curves, from, on = keys]]] <- TRUE
+  }
   list(table = cif[!drop], hidden = sum(drop))
 }
 
@@ -51,7 +78,7 @@ run_export <- function(study_path, out, dir) {
   }
   for (name in c("h2.tsv", "rg.tsv")) file.copy(file.path(out, name), file.path(dir, name))
   summary <- suppress_summary(read("cohort_summary.tsv"), min_count)
-  cif <- suppress_cif(read("cif.tsv"), min_count)
+  cif <- suppress_cif(read("cif.tsv"), min_count, study$stratify)
   fwrite(summary$table, file.path(dir, "cohort_summary.tsv"), sep = "\t", na = "NA", quote = FALSE)
   fwrite(cif$table, file.path(dir, "cif.tsv"), sep = "\t", na = "NA", quote = FALSE)
   run <- export_record(yaml::read_yaml(file.path(out, "run.yaml")), min_count,

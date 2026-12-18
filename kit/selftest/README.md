@@ -63,7 +63,8 @@ It runs every step in `OUT/run/` and checks:
 - that `001`, `1` and `1.0` stay three people;
 - that `h2_unestimable` comes out as NA rows with a note;
 - that `OUT/run/6_export/` holds only the shareable files, no count from 1 to
-  `export_min_count`, and a `run.yaml` without paths;
+  `export_min_count`, none that the population CIF and one CIF with or without relatives
+  give as the other's, and a `run.yaml` without paths;
 - that the cohort-table cases below match `expected/cohort_cases.tsv.gz`;
 - that broken copies of the inputs each stop the check step with their own code.
 

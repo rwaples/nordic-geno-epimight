@@ -222,24 +222,46 @@ check_table_end <- function(tables) {
                nrow(rg), sum(is.na(rg$rg))))
 }
 
-# The shareable folder holds only its files, no count from 1 to the threshold, and no paths.
-check_export <- function(run_dir) {
+# How many counts from 1 to min_count a reader of an exported cif.tsv can work out from the
+# CIFs with and without relatives: at an age where the population curve has a row, its cases
+# less one relatives curve's (read from that curve's rows, which run on from its first) are
+# the other curve's.
+derivable_small <- function(cif, stratify, min_count) {
+  keys <- c("index_trait", stratify)
+  population <- unique(cif[cohort == "population", c(keys, "age", "cases"), with = FALSE])
+  setnames(population, "cases", "population")
+  curve <- c(keys, "relationship", "cohort")
+  relatives <- cif[cohort %chin% RELATIVES_COHORTS, c(curve, "age", "cases"), with = FALSE]
+  if (nrow(relatives) == 0) {
+    return(0L)
+  }
+  starts <- relatives[, .(start = min(age)), by = curve]
+  at <- population[starts, on = keys, allow.cartesian = TRUE, nomatch = NULL][age >= start]
+  read <- relatives[at, on = c(curve, "age"), roll = TRUE]
+  sum(small(read$population - read$cases, min_count))
+}
+
+# The shareable folder holds only its files, no count from 1 to the threshold, none that can
+# be worked out from the CIFs with and without relatives, and no paths.
+check_export <- function(run_dir, stratify) {
   dir <- step_dir(run_dir, "export")
   wanted <- c(EXPORT_TABLES, "run.yaml", "report.html")
   files <- setdiff(list.files(dir), "DONE")
   summary <- fread(file.path(dir, "cohort_summary.tsv"))
-  cif <- fread(file.path(dir, "cif.tsv"))
+  cif <- fread(file.path(dir, "cif.tsv"), colClasses = list(character = stratify))
   run <- yaml::read_yaml(file.path(dir, "run.yaml"))
   min_count <- run$export$min_count
   small_left <- sum(vapply(SUMMARY_COUNTS, function(col) sum(small(summary[[col]], min_count)),
                            0)) + sum(small(cif$cases, min_count))
+  derivable <- derivable_small(cif, stratify, min_count)
   paths_left <- sum(grepl("/", unlist(lapply(run$inputs, `[[`, "file"))))
-  ok <- setequal(files, wanted) && small_left == 0 && paths_left == 0
+  ok <- setequal(files, wanted) && small_left == 0 && derivable == 0 && paths_left == 0
   item("export: only shareable files, small counts suppressed, no paths",
        if (ok) "PASS" else "FAIL",
-       sprintf("files: %s; counts 1 to %d left: %d; paths left: %d", paste(sort(files),
-                                                                           collapse = ", "),
-               min_count, small_left, paths_left))
+       sprintf(paste("files: %s; counts 1 to %d left: %d, derivable from the CIFs with and",
+                     "without relatives: %d; paths left: %d"),
+               paste(sort(files), collapse = ", "), min_count, small_left, derivable,
+               paths_left))
 }
 
 check_cohort_cases <- function(selftest, dir) {
@@ -325,7 +347,8 @@ run_selftest <- function(out, selftest = "kit/selftest") {
                                expected_dir),
                    check_relatives_cif(tables$cif, run_dir, inputs$study$stratify),
                    check_ids(run_dir),
-                   check_unestimable(tables), check_table_end(tables), check_export(run_dir))
+                   check_unestimable(tables), check_table_end(tables),
+                   check_export(run_dir, inputs$study$stratify))
   }
   items <- rbind(items, check_cohort_cases(selftest, file.path(out, "cohort_cases")),
                  check_broken(toy_dir, file.path(out, "broken")))
