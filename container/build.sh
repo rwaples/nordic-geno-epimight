@@ -37,8 +37,10 @@ git ls-files -z --cached --others --exclude-standard |
     tar --null --files-from=- -cf - | tar -C "$work/src" -xf -
 
 cd "$work"
-apptainer build --notest --build-arg "KIT_COMMIT=$commit" \
-    --build-arg "KIT_VERSION=$version" "$out" src/container/nordicepimight.def
+# --force lets %labels replace the base image's labels; it also replaces an existing OUT.sif.
+apptainer build --force --notest --build-arg "KIT_COMMIT=$commit" \
+    --build-arg "KIT_VERSION=$version" --build-arg "KIT_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "$out" src/container/nordicepimight.def
 if ! apptainer test "$out"; then
     rm -f "$out"
     echo "the self-test failed in the built image; $out was deleted" >&2

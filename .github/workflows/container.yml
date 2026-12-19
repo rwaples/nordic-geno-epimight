@@ -34,6 +34,17 @@ jobs:
         run: |
           $APPTAINER container/build.sh
           echo "IMAGE=$(ls nordic-geno-epimight-*.sif)" >> "$GITHUB_ENV"
+      # The labels are the kit's, not those of the pixi base image.
+      - name: Check the labels
+        run: |
+          set -euo pipefail
+          $APPTAINER apptainer inspect --labels "$IMAGE" | tee labels.txt
+          grep -qx "org.opencontainers.image.licenses: MIT" labels.txt
+          grep -qx "org.opencontainers.image.revision: $GITHUB_SHA" labels.txt
+          if grep -q pixi-docker labels.txt; then
+            echo "a label still describes the pixi base image" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: sif

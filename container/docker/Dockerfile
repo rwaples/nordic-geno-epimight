@@ -16,9 +16,18 @@ ARG DEBIAN_FRONTEND=noninteractive
 # VERSION, at each release.
 ARG NGE_REF=v0.4.0
 
+# An image keeps every label of its base that it does not set, and the pixi image's
+# labels describe pixi, so this sets each of them. A release tag never moves, so it serves
+# as the revision. imagelib's build passes no date, so created is empty; the image's own
+# Created field holds when it was built.
 LABEL org.opencontainers.image.title="nordic-geno-epimight" \
       org.opencontainers.image.description="Runs EPIMIGHT heritability and genetic-correlation analyses on Nordic register pedigrees" \
-      org.opencontainers.image.source="https://github.com/rwaples/nordic-geno-epimight"
+      org.opencontainers.image.source="https://github.com/rwaples/nordic-geno-epimight" \
+      org.opencontainers.image.url="https://github.com/rwaples/nordic-geno-epimight" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${NGE_REF}" \
+      org.opencontainers.image.revision="${NGE_REF}" \
+      org.opencontainers.image.created=""
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \

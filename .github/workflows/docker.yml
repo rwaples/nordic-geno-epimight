@@ -1,8 +1,8 @@
-# Builds the kit's Docker image (container/docker/, ADR 0006) from this commit and runs it
-# as a collaborator would: help, the template, the self-test as an ordinary user, a check
-# whose data folder is not mounted, and a self-test with no folder mounted, which must
-# stop. Nothing is pushed; BioPsyk/imagelib publishes
-# the image to Docker Hub from its copy of container/docker/.
+# Builds the kit's Docker image (container/docker/, ADR 0006) from this commit, checks its
+# labels, and runs it as a collaborator would: help, the template, the self-test as an
+# ordinary user, a check whose data folder is not mounted, and a self-test with no folder
+# mounted, which must stop. Nothing is pushed; BioPsyk/imagelib publishes the image to
+# Docker Hub from its copy of container/docker/.
 name: docker
 
 on:
@@ -36,6 +36,17 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then ref=(); else ref=(--build-arg "NGE_REF=$GITHUB_SHA"); fi
           docker build "${ref[@]}" --secret id=github_pat,env=GITHUB_PAT \
             -t nordic-geno-epimight:ci container/docker
+      # The labels are the kit's, not those of the pixi base image.
+      - name: Check the labels
+        run: |
+          set -euo pipefail
+          label() { docker image inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" nordic-geno-epimight:ci; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then want=$GITHUB_REF_NAME; else want=$GITHUB_SHA; fi
+          docker image inspect -f '{{json .Config.Labels}}' nordic-geno-epimight:ci
+          [ "$(label licenses)" = MIT ]
+          [ "$(label url)" = https://github.com/rwaples/nordic-geno-epimight ]
+          [ "$(label version)" = "$want" ]
+          [ -z "$(label created)" ]
       - name: Run as a collaborator would
         run: |
           set -euo pipefail
