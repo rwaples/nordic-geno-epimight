@@ -3,7 +3,8 @@
 #
 # Builds the kit's Apptainer image and its .sha256 from this checkout: every file git
 # tracks or would track, as it is in the working tree. The build runs the unit tests. The
-# self-test then runs in the finished image, and an image that fails it is deleted.
+# self-test then runs in the finished image, and only an image that passes it becomes
+# OUT.sif. OUT.sif must not exist yet.
 #
 # Needs apptainer, internet access and about 10 GB of free disk; takes about 3 minutes.
 # Without apptainer:
@@ -22,9 +23,15 @@ version=$(git -C "$repo" describe --tags --always)
 # Untracked files go into the image too, and `git describe --dirty` doesn't count them.
 [ -z "$(git -C "$repo" status --porcelain)" ] || version+=-dirty
 out=$(realpath -m -- "${1:-nordic-geno-epimight-$version.sif}")
+if [ -e "$out" ]; then
+    echo "$out already exists; move it away or name another OUT.sif" >&2
+    exit 1
+fi
+# The image is built and tested as $part, and renamed to OUT.sif once it passes.
+part=$out.part
 
 work=$(mktemp -d "${APPTAINER_TMPDIR:-${TMPDIR:-/tmp}}/kit-image.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" "$part"' EXIT
 # The image's files take their modes from here, and other users must be able to read them.
 umask 022
 mkdir "$work/src"
@@ -37,14 +44,15 @@ git ls-files -z --cached --others --exclude-standard |
     tar --null --files-from=- -cf - | tar -C "$work/src" -xf -
 
 cd "$work"
-# --force lets %labels replace the base image's labels; it also replaces an existing OUT.sif.
+# --force lets %labels replace the base image's labels; it would also replace an existing
+# file, which is why the build writes $part and not OUT.sif.
 apptainer build --force --notest --build-arg "KIT_COMMIT=$commit" \
     --build-arg "KIT_VERSION=$version" --build-arg "KIT_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    "$out" src/container/nordicepimight.def
-if ! apptainer test "$out"; then
-    rm -f "$out"
-    echo "the self-test failed in the built image; $out was deleted" >&2
+    "$part" src/container/nordicepimight.def
+if ! apptainer test "$part"; then
+    echo "the self-test failed in the built image; $out was not written" >&2
     exit 1
 fi
+mv -- "$part" "$out"
 cd "$(dirname "$out")"
 sha256sum "$(basename "$out")" | tee "$out.sha256"
