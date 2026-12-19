@@ -76,8 +76,10 @@ Reading the estimate tables:
   (the other probands). They are the population curve's estimator over those two groups,
   in the same strata, so their last rows' `cases` add up to the population curve's.
   `relationship` names the relationship, `index_trait` and `relatives_trait` are both the
-  trait, and `analysis_id` is NA: they belong to no analysis. The report shows them against
-  the population curve, with the ratio of the two at the last age both curves have a row.
+  trait, and `analysis_id` is NA: they belong to no analysis. For each trait, the report
+  shows a grid of the ratio of the two at the last age both curves have a row, one row per
+  relationship and one column per stratum, then each relationship's curves against the
+  population curve, one panel per stratum.
 
 ### run.yaml
 

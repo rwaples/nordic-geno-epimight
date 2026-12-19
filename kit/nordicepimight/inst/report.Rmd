@@ -42,6 +42,18 @@ estimate_rows <- function(d, estimate) {
         estimate = format_estimate(get(estimate), l95_sandwich, u95_sandwich),
         se_native = signif(se_native, 3), note = ifelse(is.na(note), "", note))]
 }
+# A plot at a height of its own, in inches (knitr gives every plot of a chunk the same one),
+# embedded in the page as knitr embeds the others: at the chunk's width, drawn at its dpi
+# (already multiplied by fig.retina) and shown at that over fig.retina.
+show_plot <- function(p, height) {
+  file <- tempfile(fileext = ".png")
+  on.exit(unlink(file))
+  opt <- knitr::opts_current$get
+  ggplot2::ggsave(file, p, width = opt("fig.width"), height = height, dpi = opt("dpi"),
+                  bg = "white")
+  width <- round(opt("fig.width") * opt("dpi") / opt("fig.retina"))
+  cat(sprintf("\n<p><img src=\"%s\" width=\"%d\"></p>\n", knitr::image_uri(file), width))
+}
 version_of <- function(pkg) {
   sprintf("%s (%s)", run$installed[[pkg]]$version, substr(run$installed[[pkg]]$commit, 1, 7))
 }
@@ -96,19 +108,26 @@ for (k in seq_len(nrow(analyses))) {
 
 Each trait's cumulative incidence among probands with at least one relative of the
 relationship who has a row in the trait's file (with relatives) and among those with none
-(without relatives), against its population curve. The table gives both at the last age the
-two curves share, and their ratio, NA when the without-relatives CIF is 0 there.
+(without relatives), against its population curve. The grid gives, per relationship and
+stratum, the CIF with relatives over the CIF without at the last age the two curves share:
+"-" where they share none or the CIF without relatives is 0 there. Then each relationship's
+curves, one panel per stratum, each panel with its own y axis.
 
-```{r relatives-cif, results = "asis", fig.height = 5}
+```{r relatives-cif, results = "asis"}
 relatives_traits <- sort(unique(cif[is.na(analysis_id), index_trait]))
 if (length(relatives_traits) == 0) cat("No curves.\n")
 for (t in relatives_traits) {
   heading(2, t)
-  print(plot_relatives_cif(cif, t, strata, legend))
   ends <- relatives_cif_ratio(cif, t, strata)
+  rels <- unique(ends$relationship)
+  show_plot(plot_relatives_ratio(ends, t, strata, legend), 1.4 + 0.35 * length(rels))
+  cat("\n<details><summary>Both CIFs and the age of each ratio</summary>\n\n")
   table_of(ends[, .(relationship, stratum = stratum_label(ends, strata), age,
                     cif_with = signif(cif_with, 3), cif_without = signif(cif_without, 3),
                     ratio = signif(ratio, 3))])
+  cat("\n</details>\n\n")
+  height <- relatives_cif_height(uniqueN(cif[index_trait == t, ..strata]))
+  for (r in rels) show_plot(plot_relatives_cif(cif, t, r, strata, legend), height)
 }
 ```
 

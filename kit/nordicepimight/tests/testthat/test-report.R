@@ -54,7 +54,7 @@ test_that("the relatives ratio reads the last age both curves share, NA on a zer
   expect_equal(ratio$ratio, c(NA, 2, NA))
 })
 
-test_that("each relationship's panel shows the population curve, in RELATIONSHIPS order", {
+test_that("a relationship's plot has the population curve once and only that relationship's", {
   cif <- data.table(
     analysis_id = c("h2_a_FS", "h2_a_FS", "rg_a_b_FS", "rg_a_b_FS", rep(NA, 4)),
     cohort = c(rep("population", 4), "with_relatives", "without_relatives", "with_relatives",
@@ -62,14 +62,14 @@ test_that("each relationship's panel shows the population curve, in RELATIONSHIP
     relationship = c(rep(NA, 4), "FS", "FS", "PO", "PO"), index_trait = "a",
     birth_year = "1950", age = c(0, 50, 0, 50, 0, 0, 0, 0), cif = 0
   )
-  d <- plot_relatives_cif(cif, "a", "birth_year")$data
-  expect_equal(levels(d$relationship), c("PO", "FS"))
-  # The population curve, listed once per analysis, is drawn once in each panel.
-  expect_equal(d[cohort == "population", .N, keyby = relationship]$N, c(2L, 2L))
+  d <- plot_relatives_cif(cif, "a", "FS", "birth_year")$data
+  # The population curve, listed once per analysis, is drawn once.
+  expect_equal(d[, .N, keyby = cohort]$N, c(2L, 1L, 1L))
+  expect_equal(unique(d$relationship), "FS")
   expect_equal(levels(d$cohort), c("population", "with_relatives", "without_relatives"))
 })
 
-test_that("every stratum's curves are drawn, past the 13 linetypes ggplot2 has", {
+test_that("each stratum gets a panel of its own, with all three curves", {
   strata <- as.character(seq(1900, by = 5, length.out = 16))
   curves <- function(cohort, relationship) {
     d <- CJ(birth_year = strata, age = c(0, 50))
@@ -78,8 +78,23 @@ test_that("every stratum's curves are drawn, past the 13 linetypes ggplot2 has",
   }
   cif <- rbind(curves("population", NA_character_), curves("with_relatives", "FS"),
                curves("without_relatives", "FS"))
-  drawn <- ggplot2::ggplot_build(plot_relatives_cif(cif, "a", "birth_year"))$data[[1]]
-  expect_equal(length(unique(drawn$group)), 3L * length(strata))
+  built <- ggplot2::ggplot_build(plot_relatives_cif(cif, "a", "FS", "birth_year"))
+  expect_equal(nrow(built$layout$layout), length(strata))
+  drawn <- as.data.table(built$data[[1]])
+  expect_equal(drawn[, uniqueN(group), by = PANEL]$V1, rep(3L, length(strata)))
   expect_false(anyNA(drawn$colour))
   expect_false(anyNA(drawn$linetype))
+  expect_equal(relatives_cif_height(16), relatives_cif_height(13))
+  expect_gt(relatives_cif_height(17), relatives_cif_height(16))
+})
+
+test_that("the ratio grid has a row per relationship and a cell per stratum, '-' with no ratio", {
+  ends <- data.table(relationship = rep(c("FS", "PO"), each = 2), birth_year = c("1900", "1950"),
+                     ratio = c(1, 4, 0, NA))
+  d <- ggplot2::ggplot_build(plot_relatives_ratio(ends, "a", "birth_year"))$plot$data
+  # RELATIONSHIPS order from the top: PO above FS.
+  expect_equal(levels(d$relationship), c("FS", "PO"))
+  expect_equal(d$label, c("1.00", "4.00", "0.00", "-"))
+  # Shades stop at 2 and 1/2; a ratio of 0 is the full 1/2 colour, a missing one grey.
+  expect_equal(d$shade, c(0, 1, -1, NA))
 })
