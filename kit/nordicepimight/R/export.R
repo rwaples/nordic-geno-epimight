@@ -51,10 +51,6 @@ safe_from <- function(age, cases, min_count) {
 # their rows when one ends with 1 to min_count: before that age neither count is shown, from
 # it neither is small. A curve with no case leaves the other equal to the population curve,
 # which is shown, so it hides nothing.
-#
-# The curves are numbered with frankv and the rest works on plain vectors: inside a
-# data.table expression, a stratify column could stand in for a variable here (min_count,
-# say) and silently change what is hidden.
 suppress_cif <- function(cif, min_count, stratify) {
   drop <- small(cif$cases, min_count)
   relatives <- which(cif$cohort %chin% RELATIVES_COHORTS)
@@ -85,14 +81,19 @@ export_record <- function(run, min_count, hidden) {
 run_export <- function(study_path, out, dir) {
   study <- readRDS(file.path(step_dir(out, "check"), "inputs.rds"))$study
   min_count <- study$export_min_count
+  stratify <- study$stratify
   read <- function(name) {
-    fread(file.path(out, name), colClasses = list(character = study$stratify), na.strings = "NA")
+    d <- fread(file.path(out, name), colClasses = list(character = stratify), na.strings = "NA")
+    strata_in(d, stratify)
+  }
+  write <- function(d, name) {
+    fwrite(strata_out(d, stratify), file.path(dir, name), sep = "\t", na = "NA", quote = FALSE)
   }
   for (name in c("h2.tsv", "rg.tsv")) file.copy(file.path(out, name), file.path(dir, name))
   summary <- suppress_summary(read("cohort_summary.tsv"), min_count)
-  cif <- suppress_cif(read("cif.tsv"), min_count, study$stratify)
-  fwrite(summary$table, file.path(dir, "cohort_summary.tsv"), sep = "\t", na = "NA", quote = FALSE)
-  fwrite(cif$table, file.path(dir, "cif.tsv"), sep = "\t", na = "NA", quote = FALSE)
+  cif <- suppress_cif(read("cif.tsv"), min_count, stratum_columns(stratify))
+  write(summary$table, "cohort_summary.tsv")
+  write(cif$table, "cif.tsv")
   run <- export_record(yaml::read_yaml(file.path(out, "run.yaml")), min_count,
                        list(summary = summary$hidden, cif = cif$hidden))
   yaml::write_yaml(run, file.path(dir, "run.yaml"))

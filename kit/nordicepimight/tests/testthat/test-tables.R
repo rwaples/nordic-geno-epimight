@@ -285,7 +285,7 @@ test_that("a trait with no case is a predicted stop of its CIFs with and without
     s$trait_files$t2.tsv[, status := 0]
     s
   })$inputs
-  stratify <- inputs$study$stratify
+  stratify <- stratum_columns(inputs$study$stratify)
   built <- build_cohort(inputs)
   jobs <- plan_relatives_jobs(inputs$analyses, stratify)
   ran <- NULL

@@ -4,7 +4,7 @@ test_that("the cohort table matches make_epimight_tte on every rule case", {
   skip_if_not(file.exists(study) && file.exists(expected_path), "not run from the repository")
   checked <- check_inputs(study, tempfile("check"))
   expect_equal(codes(checked, "STOP"), character())
-  cohort <- build_cohort(checked$inputs)$cohort
+  cohort <- strata_out(build_cohort(checked$inputs)$cohort, checked$inputs$study$stratify)
   expected <- as.data.table(utils::read.delim(gzfile(expected_path),
                                               colClasses = c(person_id = "character")))
   key <- c("trait", "relatives_kind", "person_id")
@@ -200,14 +200,27 @@ test_that("only relatives with a trait-file row count", {
   expect_equal(nrow(cohort), 12L)
 })
 
+test_that("a stratify column named like a variable of the cohort step's changes nothing", {
+  baseline <- build_cohort(check_fixture()$inputs)
+  # `rel` is the relationship cohort_parts is building, `counts` its relatives' counts.
+  built <- build_cohort(check_fixture(function(s) {
+    s$plan$stratify <- list("birth_year", "rel", "counts")
+    s$pedigree[, `:=`(rel = "x", counts = "y")]
+    s
+  })$inputs)
+  expect_equal(unique(built$cohort$relatives_kind), "FS")
+  expect_equal(built$cohort[, !c("stratum_2", "stratum_3")], baseline$cohort)
+  expect_equal(built$relatives_n[, !c("stratum_2", "stratum_3")], baseline$relatives_n)
+})
+
 test_that("relatives_n counts every relationship, though the cohort table has the analyses' only", {
   built <- build_cohort(check_fixture()$inputs)
   expect_equal(unique(built$cohort$relatives_kind), "FS")
   counts <- built$relatives_n
-  expect_equal(names(counts), c("person_id", "trait", "trait_status", "trait_age", "birth_year",
+  expect_equal(names(counts), c("person_id", "trait", "trait_status", "trait_age", "stratum_1",
                                 RELATIVES_N_COLUMNS))
-  expect_equal(counts[, .(person_id, trait, trait_status, trait_age, birth_year, relatives_n_FS)],
-               built$cohort[, .(person_id, trait, trait_status, trait_age, birth_year,
+  expect_equal(counts[, .(person_id, trait, trait_status, trait_age, stratum_1, relatives_n_FS)],
+               built$cohort[, .(person_id, trait, trait_status, trait_age, stratum_1,
                                 relatives_n_FS = relatives_n)])
   # Each proband's three first cousins have rows; no parent, aunt or grandparent has one.
   expect_equal(unique(counts$relatives_n_1C), 3L)
@@ -222,7 +235,8 @@ test_that("relatives_n matches the cohort table's relatives_n for each of the ei
   inputs <- check_inputs(study, tempfile("check"), validate = skip_pedsum)$inputs
   expect_setequal(inputs$analyses$relationship, RELATIONSHIPS$relationship)
   built <- build_cohort(inputs)
-  proband <- c("person_id", "trait", "trait_status", "trait_age", inputs$study$stratify)
+  proband <- c("person_id", "trait", "trait_status", "trait_age",
+               stratum_columns(inputs$study$stratify))
   long <- melt(built$relatives_n, id.vars = proband, measure.vars = RELATIVES_N_COLUMNS,
                variable.name = "relatives_kind", value.name = "relatives_n",
                variable.factor = FALSE)
@@ -272,20 +286,22 @@ test_that("people with no trait-file row still link relatives (#1)", {
   expect_equal(coverage$relative_no_trait_row, c(0L, 12L, 6L))
 })
 
-test_that("a trait with no probands left stops the cohort step", {
-  path <- write_fixture(function(s) {
-    s$traits[, min_followup := c("90", NA)]
-    s
-  })
-  out <- tempfile("out")
-  dir <- begin_step(out, "check")
-  capture.output(checked <- run_check(path, out, dir))
-  expect_true(checked)
-  finish_step(out, "check")
-  dir <- begin_step(out, "cohort")
-  expect_output(expect_false(run_cohort(path, out, dir)), "trait_no_probands")
-  expect_equal(fread(file.path(dir, "findings.tsv"))$code, "trait_no_probands")
-  expect_false(file.exists(file.path(dir, "cohort.tsv")))
+test_that("a trait with no probands left stops the cohort step, even when no trait has any", {
+  for (min_followup in list(c("90", NA), c("90", "90"))) {
+    path <- write_fixture(function(s) {
+      s$traits[, min_followup := min_followup]
+      s
+    })
+    out <- tempfile("out")
+    dir <- begin_step(out, "check")
+    capture.output(checked <- run_check(path, out, dir))
+    expect_true(checked)
+    finish_step(out, "check")
+    dir <- begin_step(out, "cohort")
+    expect_output(expect_false(run_cohort(path, out, dir)), "trait_no_probands")
+    expect_equal(fread(file.path(dir, "findings.tsv"))$code, "trait_no_probands")
+    expect_false(file.exists(file.path(dir, "cohort.tsv")))
+  }
 })
 
 test_that("the cohort step writes the table part by part, as one sorted table", {
@@ -312,9 +328,11 @@ test_that("the cohort step writes the table part by part, as one sorted table", 
     fwrite(d, f, sep = "\t", na = "NA", ...)
     readLines(f)
   }
-  expect_equal(readLines(file.path(dir, "cohort.tsv")), lines_of(cohort, quote = FALSE))
+  # On disk the stratify columns have the plan's names.
+  expect_equal(readLines(file.path(dir, "cohort.tsv")),
+               lines_of(strata_out(cohort, "birth_year"), quote = FALSE))
   expect_equal(readLines(file.path(dir, "cohort_summary.tsv")),
-               lines_of(cohort_summary(cohort, "birth_year")))
+               lines_of(strata_out(cohort_summary(cohort, "stratum_1"), "birth_year")))
 })
 
 test_that("the cohort step writes the half-sib pairs it kept and dropped, and run.yaml has them", {

@@ -102,19 +102,32 @@ read_pedsum_findings <- function(dir, status, source) {
           if (found_any) nrow(found) else 1L)
 }
 
+# The columns of pedsum's pedigree the kit reads.
+PEDIGREE_COLUMNS <- c("id", "mother", "father", "sex", "birth_date", "multiple_birth_set")
+
 # The kit's columns on pedsum's pedigree: an unknown parent as NA, birth_date as a date,
-# birth_year from it (binned when the study stratifies on it), and multiple_birth_set (NA
-# outside a set). pedsum keeps each row's own missing-parent token (-1, ., NA, ...); once
-# it finds nothing, every other parent has a row, so a parent without one is unknown.
+# birth_year from it (binned when the study stratifies on it), multiple_birth_set (NA
+# outside a set) and the stratify columns as stratum_columns(stratify). The file's other
+# columns, which could have any name, are dropped. pedsum keeps each row's own
+# missing-parent token (-1, ., NA, ...); once it finds nothing, every other parent has a
+# row, so a parent without one is unknown.
 prepare_pedigree <- function(dt, stratify, birth_year_bin, path) {
   stratify_extra <- setdiff(stratify, "birth_year")
   missing <- flag(!(stratify_extra %in% names(dt)), "stratify_not_in_pedigree",
                   "a stratify column is not in the pedigree file", path, stratify_extra)
+  strata <- lapply(stats::setNames(nm = intersect(stratify_extra, names(dt))),
+                   function(s) dt[[s]])
+  others <- setdiff(names(dt), PEDIGREE_COLUMNS)
+  if (length(others) > 0) set(dt, j = others, value = NULL)
   for (col in c("mother", "father")) dt[!(get(col) %chin% id), (col) := NA_character_]
   dt[, birth_date := as_date(birth_date)]
   dt[, birth_year := data.table::year(birth_date)]
   if ("birth_year" %in% stratify) {
     dt[, birth_year := as.integer(birth_year %/% birth_year_bin * birth_year_bin)]
+    strata$birth_year <- dt$birth_year
+  }
+  for (k in which(stratify %chin% names(strata))) {
+    set(dt, j = stratum_columns(stratify)[k], value = strata[[stratify[k]]])
   }
   list(pedigree = dt, findings = collect(missing))
 }

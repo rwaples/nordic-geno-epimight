@@ -266,17 +266,18 @@ run_job <- function(pipeline, job) {
                   warnings = paste(unique(warnings), collapse = " | ")))
 }
 
+# cohort.tsv and relatives_n.tsv, with the stratify columns as stratum_columns(stratify).
 read_cohort <- function(path, stratify) {
   classes <- list(character = c("person_id", "trait", "relatives_kind", stratify),
                   integer = c("trait_status", "relatives_n", "relatives_n_trait"),
                   numeric = "trait_age")
-  fread(path, sep = "\t", colClasses = classes, na.strings = "NA")
+  strata_in(fread(path, sep = "\t", colClasses = classes, na.strings = "NA"), stratify)
 }
 
 read_relatives_n <- function(path, stratify) {
   classes <- list(character = c("person_id", "trait", stratify),
                   integer = c("trait_status", RELATIVES_N_COLUMNS), numeric = "trait_age")
-  fread(path, sep = "\t", colClasses = classes, na.strings = "NA")
+  strata_in(fread(path, sep = "\t", colClasses = classes, na.strings = "NA"), stratify)
 }
 
 # The analyses' calls on one pipeline over the cohort table and the pedigree, which live only
@@ -297,8 +298,9 @@ run_epimight <- function(study_path, out, dir) {
   study <- inputs$study
   options(pedigreegraph.progress = FALSE)
   started <- proc.time()[["elapsed"]]
-  analysis_jobs <- plan_jobs(inputs$analyses, study$stratify)
-  relatives_jobs <- plan_relatives_jobs(inputs$analyses, study$stratify)
+  strata <- stratum_columns(study$stratify)
+  analysis_jobs <- plan_jobs(inputs$analyses, strata)
+  relatives_jobs <- plan_relatives_jobs(inputs$analyses, strata)
   split <- epimight_split(study)
   cat(sprintf(paste("epimight: %d calls (%d of them CIFs with and without relatives), %d at a",
                     "time, %d thread(s) each\n"),
@@ -311,7 +313,7 @@ run_epimight <- function(study_path, out, dir) {
   invisible(gc())
   counts <- read_relatives_n(file.path(step_dir(out, "cohort"), "relatives_n.tsv"),
                              study$stratify)
-  ran <- c(ran, run_relatives_jobs(counts, relatives_jobs, split, study$stratify))
+  ran <- c(ran, run_relatives_jobs(counts, relatives_jobs, split, strata))
   jobs <- rbind(analysis_jobs, relatives_jobs)
   results <- stats::setNames(lapply(ran, `[[`, "result"), jobs$job)
   jobs[, `:=`(status = vapply(ran, `[[`, "", "status"),

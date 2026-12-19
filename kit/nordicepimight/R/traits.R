@@ -87,13 +87,14 @@ read_trait_files <- function(files, pedigree, study_end, stratify, pedigree_path
                      people$id)
     findings <- collect(findings, no_birth)
     # A missing birth_year is a missing birth_date, already reported.
-    for (col in setdiff(intersect(stratify, names(people)), "birth_year")) {
-      na <- flag(is.na(people[[col]]), "stratum_na",
-                 sprintf("%s is missing for someone in the study population", col),
+    strata <- stratum_columns(stratify)
+    for (k in which(stratify != "birth_year" & strata %chin% names(people))) {
+      na <- flag(is.na(people[[strata[k]]]), "stratum_na",
+                 sprintf("%s is missing for someone in the study population", stratify[k]),
                  pedigree_path, people$id)
       findings <- collect(findings, na)
     }
-    findings <- collect(findings, few_cases(usable, people, stratify))
+    findings <- collect(findings, few_cases(usable, people, strata))
   }
   list(data = data, population = population, findings = findings)
 }

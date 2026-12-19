@@ -20,10 +20,16 @@ suppressPackageStartupMessages({
 })
 out <- params$out
 run <- yaml::read_yaml(file.path(out, "run.yaml"))
+# The tables' stratify columns are read in as strata (stratum_columns); `stratify` gives
+# their names for the page.
 stratify <- unlist(run$settings$stratify)
+strata <- stratum_columns(stratify)
+legend <- paste(stratify, collapse = " / ")
 analyses <- rbindlist(lapply(run$analyses, as.data.table))
 text_columns <- list(character = stratify)
-read <- function(name) fread(file.path(out, name), colClasses = text_columns, na.strings = "NA")
+read <- function(name) {
+  strata_in(fread(file.path(out, name), colClasses = text_columns, na.strings = "NA"), stratify)
+}
 h2 <- read("h2.tsv")
 rg <- read("rg.tsv")
 cif <- read("cif.tsv")
@@ -32,7 +38,7 @@ heading <- function(level, text) cat("\n\n", strrep("#", level), " ", text, "\n\
 table_of <- function(d) print(knitr::kable(d, format = "html", table.attr = "class=\"table\""))
 age_span <- function(lo, hi) ifelse(is.na(lo), "", ifelse(lo == hi, lo, paste(lo, hi, sep = "-")))
 estimate_rows <- function(d, estimate) {
-  d[, .(stratum = stratum_label(d, stratify), ages = age_span(age_min, age_max),
+  d[, .(stratum = stratum_label(d, strata), ages = age_span(age_min, age_max),
         estimate = format_estimate(get(estimate), l95_sandwich, u95_sandwich),
         se_native = signif(se_native, 3), note = ifelse(is.na(note), "", note))]
 }
@@ -70,19 +76,19 @@ for (k in seq_len(nrow(analyses))) {
     heading(2, sprintf("%s: h² of %s, %s", a$analysis_id, a$trait, a$relationship))
     rows <- h2[analysis_id == a$analysis_id]
     table_of(estimate_rows(rows, "h2"))
-    print(plot_forest(rows, "h2", stratify))
+    print(plot_forest(rows, "h2", strata))
     traits <- a$trait
   } else {
     heading(2, sprintf("%s: rg of %s on %s relatives with %s", a$analysis_id, a$trait,
                        a$relationship, a$relatives_trait))
     rows <- rg[analysis_id == a$analysis_id]
     table_of(estimate_rows(rows, "rg"))
-    print(plot_forest(rows, "rg", stratify))
+    print(plot_forest(rows, "rg", strata))
     traits <- c(a$trait, a$relatives_trait)
   }
   curves <- cif[analysis_id == a$analysis_id]
-  if (nrow(curves) > 0) print(plot_cif(curves, stratify))
-  table_of(counts[trait %in% traits & relatives_kind == a$relationship])
+  if (nrow(curves) > 0) print(plot_cif(curves, strata, legend))
+  table_of(strata_out(counts[trait %in% traits & relatives_kind == a$relationship], stratify))
 }
 ```
 
@@ -98,9 +104,9 @@ relatives_traits <- sort(unique(cif[is.na(analysis_id), index_trait]))
 if (length(relatives_traits) == 0) cat("No curves.\n")
 for (t in relatives_traits) {
   heading(2, t)
-  print(plot_relatives_cif(cif, t, stratify))
-  ends <- relatives_cif_ratio(cif, t, stratify)
-  table_of(ends[, .(relationship, stratum = stratum_label(ends, stratify), age,
+  print(plot_relatives_cif(cif, t, strata, legend))
+  ends <- relatives_cif_ratio(cif, t, strata)
+  table_of(ends[, .(relationship, stratum = stratum_label(ends, strata), age,
                     cif_with = signif(cif_with, 3), cif_without = signif(cif_without, 3),
                     ratio = signif(ratio, 3))])
 }
@@ -111,7 +117,7 @@ for (t in relatives_traits) {
 ```{r h2-forests, results = "asis", fig.height = 3.6}
 for (t in unique(h2$trait)) {
   heading(2, t)
-  print(plot_forest(h2[trait == t], "h2", stratify, colour = "relationship",
+  print(plot_forest(h2[trait == t], "h2", strata, colour = "relationship",
                     title = sprintf("h² of %s", t)))
 }
 ```

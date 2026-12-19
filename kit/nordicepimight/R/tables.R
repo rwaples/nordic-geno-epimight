@@ -540,23 +540,24 @@ run_tables <- function(study_path, out, dir) {
   study <- inputs$study
   epimight <- readRDS(file.path(step_dir(out, "epimight"), "results.rds"))
   cohort <- read_cohort(file.path(step_dir(out, "cohort"), "cohort.tsv"), study$stratify)
-  built <- build_tables(inputs$analyses, cohort, epimight, study$stratify)
+  built <- build_tables(inputs$analyses, cohort, epimight, stratum_columns(study$stratify))
   write_findings(built$findings, file.path(dir, "findings.tsv"))
   if (is.null(built$tables)) {
     cat(paste0("  ", format_findings(built$findings), "\n"), sep = "")
     return(FALSE)
   }
-  saveRDS(built$tables, file.path(dir, "tables.rds"))
-  for (name in names(built$tables)) {
-    write_rounded(built$tables[[name]], file.path(out, paste0(name, ".tsv")))
+  tables <- lapply(built$tables, strata_out, study$stratify)
+  saveRDS(tables, file.path(dir, "tables.rds"))
+  for (name in names(tables)) {
+    write_rounded(tables[[name]], file.path(out, paste0(name, ".tsv")))
   }
   file.copy(file.path(step_dir(out, "cohort"), "cohort_summary.tsv"),
             file.path(out, "cohort_summary.tsv"), overwrite = TRUE)
-  yaml::write_yaml(run_record(out, inputs, epimight, built$tables), file.path(out, "run.yaml"))
-  h2 <- built$tables$h2
+  yaml::write_yaml(run_record(out, inputs, epimight, tables), file.path(out, "run.yaml"))
+  h2 <- tables$h2
   cat(sprintf("tables: h2 %d rows (%d with an estimate), rg %d rows (%d), cif %d rows\n",
-              nrow(h2), sum(is.finite(h2$h2)), nrow(built$tables$rg),
-              sum(is.finite(built$tables$rg$rg)), nrow(built$tables$cif)))
+              nrow(h2), sum(is.finite(h2$h2)), nrow(tables$rg),
+              sum(is.finite(tables$rg$rg)), nrow(tables$cif)))
   TRUE
 }
 

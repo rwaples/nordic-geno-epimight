@@ -44,8 +44,8 @@ half_sibs_need_both_parents: true        # true or false, default true
 
 EPIMIGHT estimates each stratum separately and then pools them. `birth_year` is the year
 of `birth_date`, grouped into `birth_year_bin`-year bins named by their first year. A
-stratify column cannot share its name with a column of the kit's own tables, such as
-`cohort`, `trait` or `level`.
+stratify column cannot be named `NA` or share its name with a column of the kit's own
+tables, such as `cohort`, `trait` or `level`; any other name works.
 
 `max_degree` sets which relative pairs enter the sandwich SE (see the
 [glossary](../docs/glossary.md)). It must reach the furthest

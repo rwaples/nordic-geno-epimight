@@ -114,13 +114,27 @@ stratify_finding <- function(stratify, source) {
                    source, format(s)))
   }
   # The kit's own columns in the tables that also carry the stratify columns: a stratify
-  # column of the same name would be read as the kit's, or the kit's as it.
+  # column of the same name would be read as the kit's, or the kit's as it. And NA, which the
+  # kit's .tsv files read back as a missing value: fread names that column V1, V2, ...
   kit_columns <- c(COHORT_COLUMNS, RELATIVES_N_COLUMNS, SUMMARY_COUNTS, h2_columns(NULL),
-                   rg_columns(NULL), cif_columns(NULL))
+                   rg_columns(NULL), cif_columns(NULL), "NA")
   flag(s %chin% kit_columns, "stratify_invalid",
-       "a stratify column has the name of a column of the kit's own tables; rename it",
+       "a stratify column is named NA or like a column of the kit's own tables; rename it",
        source, s)
 }
+
+# The stratify columns go by stratum_1, stratum_2, ... in memory, in inputs.rds and in
+# results.rds; they have the plan's names only in what a person reads: the .tsv files,
+# tables.rds and the report. A data.table, dplyr or ggplot2 expression reads a column in
+# place of any variable of the same name, and a plan may name its columns anything: one
+# named `rel` would set every proband's relationship in the cohort step to its own value.
+stratum_columns <- function(stratify) sprintf("stratum_%d", seq_along(stratify))
+
+# `d`, as read from a .tsv, with its stratify columns renamed for memory (by reference).
+strata_in <- function(d, stratify) setnames(d, stratify, stratum_columns(stratify))
+
+# A copy of `d` with the plan's names on its stratify columns, for a .tsv or the report.
+strata_out <- function(d, stratify) setnames(copy(d), stratum_columns(stratify), stratify)
 
 # Reads the site file and the plan it names. Returns list(study, findings); study is NULL when
 # the site file cannot be read.

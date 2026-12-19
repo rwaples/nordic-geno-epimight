@@ -56,6 +56,7 @@ pair_coverage <- function(p, has_row, decade, relationship) {
 # half_sibs (as relative_pairs gives it) over all eight relationships.
 cohort_parts <- function(inputs, each, each_trait) {
   study <- inputs$study
+  strata <- stratum_columns(study$stratify)
   used <- unique(c(inputs$analyses$trait, inputs$analyses$relatives_trait))
   traits <- inputs$traits[trait %in% used]
   relationships <- sort(RELATIONSHIPS$relationship, method = "radix")
@@ -87,7 +88,7 @@ cohort_parts <- function(inputs, each, each_trait) {
     has_row[rows$ped_row] <- TRUE
     trait_counts <- probands[, .(person_id = id, trait = def$trait, trait_status = status,
                                  trait_age = as.integer(floor(age)))]
-    for (s in study$stratify) set(trait_counts, j = s, value = pedigree[[s]][probands$ped_row])
+    for (s in strata) set(trait_counts, j = s, value = pedigree[[s]][probands$ped_row])
     covered <- list()
     for (rel in relationships) {
       w <- windows[trait == def$trait & relationship == rel, w]
@@ -98,15 +99,15 @@ cohort_parts <- function(inputs, each, each_trait) {
       set(trait_counts, j = paste0("relatives_n_", rel), value = counts$all[probands$ped_row])
       if (rel %chin% analysed) {
         part <- trait_counts[, c("person_id", "trait", "trait_status", "trait_age",
-                                 study$stratify), with = FALSE]
+                                 strata), with = FALSE]
         part[, `:=`(relatives_kind = rel, relatives_n = counts$all[probands$ped_row],
                     relatives_n_trait = counts$affected[probands$ped_row])]
-        each(setcolorder(part, c(COHORT_COLUMNS, study$stratify)))
+        each(setcolorder(part, c(COHORT_COLUMNS, strata)))
       }
       covered[[rel]] <- pair_coverage(pairs[[rel]], has_row, decade, rel)
     }
     each_trait(setcolorder(trait_counts, c("person_id", "trait", "trait_status", "trait_age",
-                                           study$stratify, RELATIVES_N_COLUMNS)))
+                                           strata, RELATIVES_N_COLUMNS)))
     coverage[[def$trait]] <- rbindlist(covered)[, trait := def$trait]
     logs[[def$trait]] <- ruled$log[, trait := def$trait]
   }
@@ -148,13 +149,15 @@ run_cohort <- function(study_path, out, dir) {
   summaries <- list()
   traits_written <- 0L
   built <- cohort_parts(inputs, function(part) {
-    fwrite(part, path, sep = "\t", na = "NA", quote = FALSE, append = length(summaries) > 0)
-    summaries[[length(summaries) + 1L]] <<- cohort_summary(part, stratify)
+    fwrite(strata_out(part, stratify), path, sep = "\t", na = "NA", quote = FALSE,
+           append = length(summaries) > 0)
+    summaries[[length(summaries) + 1L]] <<- cohort_summary(part, stratum_columns(stratify))
   }, function(d) {
-    fwrite(d, counts_path, sep = "\t", na = "NA", quote = FALSE, append = traits_written > 0)
+    fwrite(strata_out(d, stratify), counts_path, sep = "\t", na = "NA", quote = FALSE,
+           append = traits_written > 0)
     traits_written <<- traits_written + 1L
   })
-  summary <- rbindlist(summaries)
+  summary <- strata_out(rbindlist(summaries), stratify)
   empty <- setdiff(unique(c(inputs$analyses$trait, inputs$analyses$relatives_trait)),
                    unique(summary$trait))
   fwrite(built$rules_log, file.path(dir, "rules.tsv"), sep = "\t")

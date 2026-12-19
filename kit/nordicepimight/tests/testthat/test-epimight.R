@@ -56,7 +56,7 @@ test_that("a CIF with or without relatives is the population CIF of just those p
   study <- repo_file("selftest", "toy", "site.yaml")
   skip_if_not(file.exists(study), "not run from the repository")
   inputs <- check_inputs(study, tempfile("check"), validate = skip_pedsum)$inputs
-  stratify <- inputs$study$stratify
+  stratify <- stratum_columns(inputs$study$stratify)
   built <- build_cohort(inputs)
   jobs <- plan_relatives_jobs(inputs$analyses, stratify)
   outcomes <- function(runs) {
@@ -214,7 +214,7 @@ test_that("the real pipeline gives the same outcomes with 2 runs as with 1", {
   inputs <- check_fixture()$inputs
   cohort <- build_cohort(inputs)$cohort
   pedigree <- inputs$pedigree[, .(person_id = id, mother_id = mother, father_id = father)]
-  jobs <- plan_jobs(inputs$analyses, inputs$study$stratify)
+  jobs <- plan_jobs(inputs$analyses, stratum_columns(inputs$study$stratify))
   outcomes <- function(runs) {
     pipeline <- suppressWarnings(epimight::Pipeline$new(pool = cohort, pedigree = pedigree,
                                                         max_degree = 3L))

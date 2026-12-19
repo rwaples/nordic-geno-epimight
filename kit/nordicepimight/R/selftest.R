@@ -158,8 +158,8 @@ compare_cif <- function(cif, expected_dir) {
 # relatives must add up to the population CIF, and the with-relatives CIF must have the cases
 # of the probands whose relatives_n for the relationship is above 0 in relatives_n.tsv.
 check_relatives_cif <- function(cif, run_dir, stratify) {
-  counts <- read_relatives_n(file.path(step_dir(run_dir, "cohort"), "relatives_n.tsv"),
-                             stratify)
+  counts <- strata_out(read_relatives_n(file.path(step_dir(run_dir, "cohort"), "relatives_n.tsv"),
+                                        stratify), stratify)
   keys <- c("trait", stratify)
   cells <- rbindlist(lapply(RELATIONSHIPS$relationship, function(rel) {
     col <- paste0("relatives_n_", rel)
@@ -270,7 +270,7 @@ check_cohort_cases <- function(selftest, dir) {
     return(item("cohort table: every rule matches make_epimight_tte", "FAIL",
                 paste(checked$findings$code, collapse = ", ")))
   }
-  cohort <- build_cohort(checked$inputs)$cohort
+  cohort <- strata_out(build_cohort(checked$inputs)$cohort, checked$inputs$study$stratify)
   path <- file.path(selftest, "expected", "cohort_cases.tsv.gz")
   expected <- utils::read.delim(gzfile(path), colClasses = c(person_id = "character"))
   expected <- as.data.table(expected)

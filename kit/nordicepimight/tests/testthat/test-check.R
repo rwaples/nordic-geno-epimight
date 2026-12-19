@@ -211,14 +211,30 @@ trait_rule_cases <- list(
   }
 )
 
-test_that("a stratify column named like a column of the kit's tables stops the check", {
+test_that("a stratify column named NA or like a column of the kit's tables stops the check", {
   result <- check_fixture(function(s) {
-    s$plan$stratify <- list("birth_year", "cohort")
+    s$plan$stratify <- list("birth_year", "cohort", "NA")
     s
   })
   stop <- result$findings[code == "stratify_invalid"]
   expect_equal(stop$severity, "STOP")
-  expect_equal(stop$examples, "cohort")
+  expect_equal(stop$examples, "cohort; NA")
+})
+
+test_that("the pedigree keeps the kit's columns, with the stratify columns as stratum_1, ...", {
+  result <- check_fixture(function(s) {
+    s$plan$stratify <- list("rel", "birth_year", "sex")
+    # `col` and `birth_year_bin` are variables of prepare_pedigree's; `col` stratifies nothing.
+    s$pedigree[, `:=`(rel = rep(c("a", "b"), 6), col = "x", birth_year_bin = "y")]
+    s
+  })
+  expect_equal(codes(result, "STOP"), character())
+  pedigree <- result$inputs$pedigree
+  expect_equal(names(pedigree), c(PEDIGREE_COLUMNS, "birth_year", stratum_columns(1:3)))
+  expect_equal(pedigree$stratum_1, rep(c("a", "b"), 6))
+  expect_equal(pedigree$stratum_2, pedigree$birth_year)
+  expect_equal(pedigree[id == "c1", birth_year], 1950L)
+  expect_equal(pedigree$stratum_3, pedigree$sex)
 })
 
 pedsum_cases <- "pedigree_invalid"

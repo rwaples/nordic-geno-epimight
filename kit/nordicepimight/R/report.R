@@ -41,8 +41,9 @@ plot_rg_heatmap <- function(rg, rel) {
     ggplot2::theme_minimal(base_size = 11)
 }
 
-# CIF curves of one analysis, one panel per cohort, one line per stratum.
-plot_cif <- function(cif, stratify) {
+# CIF curves of one analysis, one panel per cohort, one line per stratum. `legend` titles
+# the strata: the plan's names of the stratify columns when they are stratum_columns'.
+plot_cif <- function(cif, stratify, legend = paste(stratify, collapse = " / ")) {
   d <- copy(cif)
   d[, stratum := stratum_label(d, stratify)]
   d[, panel := ifelse(cohort == "population", sprintf("population: %s", index_trait),
@@ -54,14 +55,13 @@ plot_cif <- function(cif, stratify) {
   ggplot2::ggplot(d, ggplot2::aes(x = age, y = cif, colour = stratum)) +
     ggplot2::geom_step() +
     ggplot2::facet_wrap(~panel, ncol = 3) +
-    ggplot2::labs(x = "age", y = "cumulative incidence",
-                  colour = paste(stratify, collapse = " / ")) +
+    ggplot2::labs(x = "age", y = "cumulative incidence", colour = legend) +
     ggplot2::theme_minimal(base_size = 10)
 }
 
 # One trait's population CIF against its CIFs with and without relatives: one panel per
 # relationship, in RELATIONSHIPS order, one colour per stratum and one linetype per curve.
-plot_relatives_cif <- function(cif, trait, stratify) {
+plot_relatives_cif <- function(cif, trait, stratify, legend = paste(stratify, collapse = " / ")) {
   population <- unique(cif[cohort == "population" & index_trait == trait, !"analysis_id"])
   relatives <- cif[cohort %chin% RELATIVES_COHORTS & index_trait == trait]
   panels <- intersect(RELATIONSHIPS$relationship, relatives$relationship)
@@ -76,8 +76,7 @@ plot_relatives_cif <- function(cif, trait, stratify) {
                                   group = interaction(cohort, stratum))) +
     ggplot2::geom_step() +
     ggplot2::facet_wrap(~relationship, ncol = 4) +
-    ggplot2::labs(x = "age", y = "cumulative incidence", linetype = NULL,
-                  colour = paste(stratify, collapse = " / "),
+    ggplot2::labs(x = "age", y = "cumulative incidence", linetype = NULL, colour = legend,
                   title = sprintf("%s: CIF with and without relatives", trait)) +
     ggplot2::theme_minimal(base_size = 10)
 }
