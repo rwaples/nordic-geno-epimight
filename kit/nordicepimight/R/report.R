@@ -67,6 +67,11 @@ RELATIVES_CURVES <- data.table(
   linetype = c("solid", "11", "44")
 )
 RELATIVES_PANEL_COLUMNS <- 4L
+# The most strata in one plot_relatives_cif (six rows of panels, about 12 inches) and in
+# one plot_relatives_ratio (the columns whose ratios still fit side by side); more strata
+# take more plots.
+RELATIVES_PANELS_PER_PLOT <- 24L
+RELATIVES_GRID_COLUMNS <- 16L
 
 # One column of RELATIVES_CURVES, named by cohort.
 relatives_curves <- function(column) {
@@ -76,14 +81,13 @@ relatives_curves <- function(column) {
 # One trait's population CIF against its CIFs with and without relatives of one
 # relationship (`rel`): one panel per stratum, so that each holds three curves however
 # many strata there are, each with its own y axis, so that a jump at the end of one
-# stratum's follow-up doesn't flatten the others. `legend` names the stratify columns.
+# stratum's follow-up doesn't flatten the others. `legend` names the stratify columns;
+# `shown`, when given, the strata to draw (stratum_label), named in the title.
 plot_relatives_cif <- function(cif, trait, rel, stratify,
-                               legend = paste(stratify, collapse = " / ")) {
-  population <- unique(cif[cohort == "population" & index_trait == trait, !"analysis_id"])
-  relatives <- cif[cohort %chin% RELATIVES_COHORTS & index_trait == trait & relationship == rel]
-  d <- rbind(copy(population)[, relationship := rel], relatives[, !"analysis_id"])
-  d[, `:=`(stratum = stratum_label(d, stratify),
-           cohort = factor(cohort, levels = RELATIVES_CURVES$cohort))]
+                               legend = paste(stratify, collapse = " / "), shown = NULL) {
+  d <- relatives_curves_of(cif, trait, rel, stratify)
+  if (!is.null(shown)) d <- d[stratum %chin% shown]
+  d[, cohort := factor(cohort, levels = RELATIVES_CURVES$cohort)]
   ggplot2::ggplot(d, ggplot2::aes(x = age, y = cif, colour = cohort, linetype = cohort)) +
     ggplot2::geom_step() +
     ggplot2::facet_wrap(~stratum, ncol = RELATIVES_PANEL_COLUMNS, scales = "free_y") +
@@ -92,28 +96,76 @@ plot_relatives_cif <- function(cif, trait, rel, stratify,
     ggplot2::scale_linetype_manual(values = relatives_curves("linetype"),
                                    labels = relatives_curves("label"), drop = FALSE) +
     ggplot2::labs(x = "age", y = "cumulative incidence", colour = NULL, linetype = NULL,
-                  title = sprintf("%s, %s: CIF with and without relatives, by %s", trait, rel,
-                                  legend)) +
+                  title = sprintf("%s, %s: CIF with and without relatives, by %s%s", trait, rel,
+                                  legend, strata_range(shown))) +
     ggplot2::theme_minimal(base_size = 10) +
     ggplot2::theme(legend.position = "bottom",
                    panel.border = ggplot2::element_rect(fill = NA, colour = "grey85"))
 }
 
-# plot_relatives_cif's height in inches, for `panels` strata.
-relatives_cif_height <- function(panels) 1.3 + 1.8 * ceiling(panels / RELATIVES_PANEL_COLUMNS)
+# The rows plot_relatives_cif draws for one trait and relationship: the trait's population
+# curve, listed once per analysis, once, and the relationship's curves, with their stratum.
+relatives_curves_of <- function(cif, trait, rel, stratify) {
+  population <- unique(cif[cohort == "population" & index_trait == trait, !"analysis_id"])
+  relatives <- cif[cohort %chin% RELATIVES_COHORTS & index_trait == trait & relationship == rel]
+  d <- rbind(copy(population)[, relationship := rel], relatives[, !"analysis_id"])
+  d[, stratum := stratum_label(d, stratify)]
+}
+
+# Stratum labels, sorted, in as few pages of at most `size` as there can be, of near equal
+# length: 21 in pages of 16 make pages of 11 and 10.
+strata_pages <- function(labels, size) {
+  labels <- sort(unique(labels))
+  if (length(labels) == 0) {
+    return(list())
+  }
+  per_page <- ceiling(length(labels) / ceiling(length(labels) / size))
+  unname(split(labels, ceiling(seq_along(labels) / per_page)))
+}
+
+# ", <first> to <last>" for a title, when only `shown` strata are drawn.
+strata_range <- function(shown) {
+  if (is.null(shown)) "" else sprintf(", %s to %s", shown[1], shown[length(shown)])
+}
+
+# The plots of one trait's curves for one relationship, RELATIVES_PANELS_PER_PLOT strata
+# at most in each, as list(plot, height in inches) per plot.
+relatives_cif_plots <- function(cif, trait, rel, stratify,
+                                legend = paste(stratify, collapse = " / ")) {
+  pages <- strata_pages(relatives_curves_of(cif, trait, rel, stratify)$stratum,
+                        RELATIVES_PANELS_PER_PLOT)
+  lapply(pages, function(page) {
+    shown <- if (length(pages) > 1) page else NULL
+    list(plot = plot_relatives_cif(cif, trait, rel, stratify, legend, shown),
+         height = 1.3 + 1.8 * ceiling(length(page) / RELATIVES_PANEL_COLUMNS))
+  })
+}
+
+# The grids of one trait's ratios (relatives_cif_ratio's `ends`), RELATIVES_GRID_COLUMNS
+# strata at most in each, as list(plot, height in inches) per grid.
+relatives_ratio_plots <- function(ends, trait, stratify,
+                                  legend = paste(stratify, collapse = " / ")) {
+  pages <- strata_pages(stratum_label(ends, stratify), RELATIVES_GRID_COLUMNS)
+  lapply(pages, function(page) {
+    shown <- if (length(pages) > 1) page else NULL
+    list(plot = plot_relatives_ratio(ends, trait, stratify, legend, shown),
+         height = 1.4 + 0.35 * uniqueN(ends$relationship))
+  })
+}
 
 # relatives_cif_ratio's ratios of one trait as a grid: a row per relationship, in
-# RELATIONSHIPS order, and a column per stratum. Blue where the CIF with relatives is the
-# higher, orange where it is the lower, full colour at 2 or 1/2; grey and "-" where there is
-# no ratio.
+# RELATIONSHIPS order, and a column per stratum (only the `shown` ones, when given). Blue
+# where the CIF with relatives is the higher, orange where it is the lower, full colour at
+# 2 or 1/2; grey and "-" where there is no ratio.
 plot_relatives_ratio <- function(ends, trait, stratify,
-                                 legend = paste(stratify, collapse = " / ")) {
+                                 legend = paste(stratify, collapse = " / "), shown = NULL) {
   d <- copy(ends)
   rows <- rev(intersect(RELATIONSHIPS$relationship, d$relationship))
   d[, `:=`(stratum = stratum_label(d, stratify),
            relationship = factor(relationship, levels = rows),
            shade = pmax(pmin(log2(ratio), 1), -1),
            label = ifelse(is.na(ratio), "-", sprintf("%.2f", ratio)))]
+  if (!is.null(shown)) d <- d[stratum %chin% shown]
   many <- uniqueN(d$stratum) > 8L
   colours <- relatives_curves("colour")
   ggplot2::ggplot(d, ggplot2::aes(x = stratum, y = relationship, fill = shade)) +
@@ -124,8 +176,8 @@ plot_relatives_ratio <- function(ends, trait, stratify,
                                   breaks = c(-1, 0, 1), labels = c("1/2", "1", "2"),
                                   na.value = "grey90", name = "with / without") +
     ggplot2::labs(x = legend, y = NULL,
-                  title = sprintf("%s: CIF with over without relatives, at the last age both share",
-                                  trait)) +
+                  title = paste0(trait, ": CIF with over without relatives, at the last age ",
+                                 "both share", strata_range(shown))) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(panel.grid = ggplot2::element_blank(),
                    axis.text.x = ggplot2::element_text(angle = if (many) 90 else 0, vjust = 0.5))

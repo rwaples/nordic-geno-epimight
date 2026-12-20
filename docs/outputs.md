@@ -79,7 +79,8 @@ Reading the estimate tables:
   trait, and `analysis_id` is NA: they belong to no analysis. For each trait, the report
   shows a grid of the ratio of the two at the last age both curves have a row, one row per
   relationship and one column per stratum, then each relationship's curves against the
-  population curve, one panel per stratum.
+  population curve, one panel per stratum. A grid holds 16 strata at most and a plot 24;
+  more strata take more of them, split evenly.
 
 ### run.yaml
 

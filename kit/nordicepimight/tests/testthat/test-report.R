@@ -84,8 +84,42 @@ test_that("each stratum gets a panel of its own, with all three curves", {
   expect_equal(drawn[, uniqueN(group), by = PANEL]$V1, rep(3L, length(strata)))
   expect_false(anyNA(drawn$colour))
   expect_false(anyNA(drawn$linetype))
-  expect_equal(relatives_cif_height(16), relatives_cif_height(13))
-  expect_gt(relatives_cif_height(17), relatives_cif_height(16))
+})
+
+test_that("strata split into near-equal pages, sorted", {
+  expect_equal(lengths(strata_pages(as.character(1:21), 16)), c(11L, 10L))
+  expect_equal(lengths(strata_pages(as.character(1:110), 24)), rep(22L, 5))
+  expect_equal(strata_pages(c("1950", "1900", "1925", "1900"), 24), list(c("1900", "1925", "1950")))
+  expect_equal(strata_pages(character(), 24), list())
+})
+
+test_that("many strata take several plots, each within ggsave's 50 inches", {
+  strata <- as.character(1900:2009)
+  curves <- function(cohort, relationship) {
+    d <- CJ(birth_year = strata, age = c(0, 50))
+    d[, `:=`(analysis_id = NA_character_, cohort = cohort, relationship = relationship,
+             index_trait = "a", cif = age / 100)]
+  }
+  cif <- rbind(curves("population", NA_character_), curves("with_relatives", "FS"),
+               curves("without_relatives", "FS"))
+  plots <- relatives_cif_plots(cif, "a", "FS", "birth_year")
+  expect_length(plots, 5L)
+  expect_true(all(vapply(plots, `[[`, 0, "height") < 50))
+  panels <- vapply(plots, function(p) nrow(ggplot2::ggplot_build(p$plot)$layout$layout), 0L)
+  expect_equal(panels, rep(22L, 5))
+  expect_match(plots[[1]]$plot$labels$title, "1900 to 1921$")
+  # Few strata: one plot, no range in its title.
+  one <- relatives_cif_plots(cif[birth_year %chin% strata[1:6]], "a", "FS", "birth_year")
+  expect_length(one, 1L)
+  expect_match(one[[1]]$plot$labels$title, "by birth_year$")
+})
+
+test_that("a ratio grid holds 16 strata at most", {
+  ends <- CJ(relationship = c("FS", "PO"), birth_year = as.character(1900:1920))[, ratio := 1]
+  grids <- relatives_ratio_plots(ends, "a", "birth_year")
+  expect_length(grids, 2L)
+  columns <- vapply(grids, function(g) uniqueN(ggplot2::ggplot_build(g$plot)$plot$data$stratum), 0L)
+  expect_equal(columns, c(11L, 10L))
 })
 
 test_that("the ratio grid has a row per relationship and a cell per stratum, '-' with no ratio", {
